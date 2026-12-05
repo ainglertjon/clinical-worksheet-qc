@@ -62,9 +62,12 @@ def test_tool_has_value_confidence_evidence_for_every_field():
     assert len(build_tool("assay_run")["input_schema"]["properties"]) == 15
 
 
-def test_request_forces_tool_and_caches_prefix():
+def test_request_uses_strict_tool_and_caches_prefix():
     req = X.build_request(b"\x89PNG fake", "assay_run")
-    assert req["tool_choice"] == {"type": "tool", "name": TOOL_NAME}
+    # Sonnet 5.5 / Opus 5.5 reject forced tool_choice; strict tool + auto instead
+    assert req["tool_choice"] == {"type": "auto"}
+    assert req["tools"][0]["strict"] is True
+    assert TOOL_NAME in req["messages"][0]["content"][1]["text"]
     assert req["system"][0]["cache_control"]["type"] == "ephemeral"
     assert req["tools"][0]["cache_control"]["type"] == "ephemeral"
     assert req["messages"][0]["content"][0]["type"] == "image"
