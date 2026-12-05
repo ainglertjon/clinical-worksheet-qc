@@ -1,0 +1,49 @@
+{
+  "specimen_id": "DEMO-0007",
+  "note": "messy formats",
+  "expect_flags": [],
+  "expect_discrepancies": 0,
+  "forms": {
+    "gram_stain": {
+      "fields": {
+        "specimen_id": "DEMO-0007",
+        "workflow_type": "Sputum",
+        "slide_prep_date": "2026-12-04",
+        "slide_prep_time": "14:30",
+        "slide_prep_initials": "KM",
+        "characterization_initials": "RT",
+        "reader_initials": "AL",
+        "corrected_report": "unchecked",
+        "squamous_cells": "1+",
+        "wbc": "3+",
+        "microorganisms_observed": "Yes",
+        "org1_morphology": "GNR",
+        "org1_quantity": "3+",
+        "org2_morphology": "GPC",
+        "org2_quantity": "1+",
+        "comments": "N/A"
+      },
+      "ambiguous": []
+    },
+    "assay_run": {
+      "fields": {
+        "specimen_id": "DEMO-0007",
+        "workflow_type": "Sputum",
+        "run_date": "2026-12-04",
+        "sample_prep_start_time": "14:50",
+        "time_plated": "16:05",
+        "setup_initials": "RT",
+        "ref_culture_plater_initials": "AL",
+        "prep_plater_initials": "KM",
+        "dilution": "1:10",
+        "instrument_id": "INS-02",
+        "flow_through_gt_7ml": "Yes",
+        "lt7_volume_recorded": "N/A",
+        "lt7_repeat_performed": "N/A",
+        "form_complete": "Yes",
+        "comments": "N/A"
+      },
+      "ambiguous": []
+    }
+  }
+}
