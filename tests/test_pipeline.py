@@ -62,11 +62,11 @@ def test_tool_has_value_confidence_evidence_for_every_field():
     assert len(build_tool("assay_run")["input_schema"]["properties"]) == 15
 
 
-def test_request_uses_strict_tool_and_caches_prefix():
+def test_request_uses_auto_tool_choice_and_caches_prefix():
     req = X.build_request(b"\x89PNG fake", "assay_run")
-    # Sonnet 5.5 / Opus 5.5 reject forced tool_choice; strict tool + auto instead
+    # Sonnet 5.5 / Opus 5.5 reject forced tool_choice; auto + explicit instruction instead
     assert req["tool_choice"] == {"type": "auto"}
-    assert req["tools"][0]["strict"] is True
+    assert "strict" not in req["tools"][0]
     assert TOOL_NAME in req["messages"][0]["content"][1]["text"]
     assert req["system"][0]["cache_control"]["type"] == "ephemeral"
     assert req["tools"][0]["cache_control"]["type"] == "ephemeral"
@@ -90,6 +90,33 @@ def test_missing_field_in_model_output_is_unread_not_blank():
                                                    input={"specimen_id": {"value": "X", "confidence": 0.9, "evidence": ""}})])
     ex = X.parse_response(msg, "X", "gram_stain")
     assert ex.fields["wbc"].confidence == 0.0 and ex.fields["wbc"].needs_review
+
+
+def test_no_tool_call_is_retried_once():
+    gt = truth("DEMO-0001")
+    good = FakeClient(gt)
+    calls = []
+
+    class Flaky:
+        messages = None
+
+        def create(self, **params):
+            calls.append(1)
+            if len(calls) == 1:
+                return SimpleNamespace(content=[SimpleNamespace(type="text", text="Here are the fields...")])
+            return good.create(**params)
+
+    c = Flaky()
+    c.messages = c
+    ex = X.extract(DATA / "DEMO-0001" / "gram_stain.pdf", "DEMO-0001", "gram_stain", client=c)
+    assert len(calls) == 2 and ex.values()["wbc"] == "3+"
+
+
+def test_malformed_field_goes_to_review():
+    msg = SimpleNamespace(content=[SimpleNamespace(type="tool_use", name=TOOL_NAME,
+                                                   input={"wbc": "3+", "specimen_id": {"value": 7, "confidence": "0.9"}})])
+    ex = X.parse_response(msg, "X", "gram_stain")
+    assert ex.fields["wbc"].needs_review and ex.fields["specimen_id"].value == "7"
 
 
 def test_response_without_tool_call_raises():
