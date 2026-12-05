@@ -1,0 +1,48 @@
+{
+  "_note": "Synthetic worksheet definitions for a generic respiratory-specimen microbiology workflow. Not a real study form.",
+  "worksheets": {
+    "gram_stain": {
+      "title": "Gram Stain Worksheet",
+      "edc_form": "Site-Micro",
+      "fields": [
+        {"name": "specimen_id", "label": "Specimen ID", "type": "text"},
+        {"name": "workflow_type", "label": "Workflow type", "type": "choice", "options": ["ETA", "BAL", "Sputum"], "mark": "circle"},
+        {"name": "slide_prep_date", "label": "Slide prep date", "type": "date"},
+        {"name": "slide_prep_time", "label": "Slide prep time (24h)", "type": "time"},
+        {"name": "slide_prep_initials", "label": "Slide prepared by (initials)", "type": "initials"},
+        {"name": "characterization_initials", "label": "Characterized by (initials)", "type": "initials"},
+        {"name": "reader_initials", "label": "Read by (initials)", "type": "initials"},
+        {"name": "corrected_report", "label": "Corrected report", "type": "checkbox"},
+        {"name": "squamous_cells", "label": "Squamous epithelial cells", "type": "choice", "options": ["None", "1+", "2+", "3+", "4+"], "mark": "circle"},
+        {"name": "wbc", "label": "White blood cells", "type": "choice", "options": ["None", "1+", "2+", "3+", "4+"], "mark": "circle"},
+        {"name": "microorganisms_observed", "label": "Microorganisms observed", "type": "choice", "options": ["Yes", "No"], "mark": "circle"},
+        {"name": "org1_morphology", "label": "Organism 1 morphology", "type": "choice", "options": ["GPC", "GNR", "GPR", "GNC", "Yeast", "N/A"], "mark": "circle"},
+        {"name": "org1_quantity", "label": "Organism 1 quantity", "type": "choice", "options": ["1+", "2+", "3+", "4+", "N/A"], "mark": "circle"},
+        {"name": "org2_morphology", "label": "Organism 2 morphology", "type": "choice", "options": ["GPC", "GNR", "GPR", "GNC", "Yeast", "N/A"], "mark": "circle"},
+        {"name": "org2_quantity", "label": "Organism 2 quantity", "type": "choice", "options": ["1+", "2+", "3+", "4+", "N/A"], "mark": "circle"},
+        {"name": "comments", "label": "Comments (write N/A if none)", "type": "text"}
+      ]
+    },
+    "assay_run": {
+      "title": "Assay Run Worksheet",
+      "edc_form": "Assay-Run",
+      "fields": [
+        {"name": "specimen_id", "label": "Specimen ID", "type": "text"},
+        {"name": "workflow_type", "label": "Workflow type", "type": "choice", "options": ["ETA", "BAL", "Sputum"], "mark": "circle"},
+        {"name": "run_date", "label": "Run date", "type": "date"},
+        {"name": "sample_prep_start_time", "label": "Sample prep start time (24h)", "type": "time"},
+        {"name": "time_plated", "label": "Time plated (24h)", "type": "time"},
+        {"name": "setup_initials", "label": "Assay set up by (initials)", "type": "initials"},
+        {"name": "ref_culture_plater_initials", "label": "Reference culture plated by (initials)", "type": "initials"},
+        {"name": "prep_plater_initials", "label": "Sample prep output plated by (initials)", "type": "initials"},
+        {"name": "dilution", "label": "Dilution plated", "type": "choice", "options": ["1:10", "1:100"], "mark": "circle"},
+        {"name": "instrument_id", "label": "Instrument ID", "type": "text"},
+        {"name": "flow_through_gt_7ml", "label": "Flow-through volume > 7 mL?", "type": "choice", "options": ["Yes", "No"], "mark": "check"},
+        {"name": "lt7_volume_recorded", "label": "If < 7 mL: volume recorded?", "type": "choice", "options": ["Yes", "No", "N/A"], "mark": "check"},
+        {"name": "lt7_repeat_performed", "label": "If < 7 mL: repeat prep performed?", "type": "choice", "options": ["Yes", "No", "N/A"], "mark": "check"},
+        {"name": "form_complete", "label": "Worksheet complete?", "type": "choice", "options": ["Yes", "No"], "mark": "check"},
+        {"name": "comments", "label": "Comments (write N/A if none)", "type": "text"}
+      ]
+    }
+  }
+}
