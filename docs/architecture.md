@@ -7,7 +7,7 @@ Reading handwriting is a perception problem, and a vision model is good at it. D
 ```mermaid
 flowchart LR
     PDF[Worksheet PDF] --> PNG[Render page<br/>pymupdf]
-    PNG --> EX[Claude vision call<br/>strict tool]
+    PNG --> EX[Claude vision call<br/>worksheet tool]
     EX -->|value, confidence, evidence| N[Normalize]
     EDC[(EDC export CSV)] --> N
     N --> CMP[Field comparison]
@@ -22,7 +22,7 @@ flowchart LR
 
 - One request per worksheet page. The page is rendered at 150 dpi and sent as a base64 PNG.
 - The tool definition is generated from `config/worksheet_schema.json`. Each field is an object with `value` (string or null), `confidence` (0-1) and `evidence` (what is on the page). Field descriptions tell the model the expected format (YYYY-MM-DD, HH:MM, printed option text).
-- The tool is `strict: true`, so its input always validates against the schema. `tool_choice` is `auto` (current models reject forced tool choice) and the user turn tells the model to call the tool; a response without a tool call raises an error instead of being half-parsed.
+- `tool_choice` is `auto` (current models reject forced tool choice) and the user turn tells the model to call the tool. `strict` tool use was tried and rejected by the API: a 31-field nested schema compiles to a grammar that is too large. So the parser validates every field: a missing or malformed field gets confidence 0 and goes to review, and a reply with no tool call is retried once, then raises.
 - The system prompt states the transcription rules: record what is written, report corrections rather than struck-through values, and lower confidence for faint or double marks.
 - `cache_control` on the system prompt and tool caches the shared prefix across worksheets of the same type.
 - A field missing from the model's output is treated as unread (confidence 0, sent to review), never as blank.
@@ -56,5 +56,5 @@ Rules live in a registry (`@rule(id, form, description)`), take the extracted va
 ## Not yet built
 
 - Reviewer view: page image beside the low-confidence fields, with accept/correct buttons.
-- Repeating groups on the Gram stain and assay-run forms. Multi-page susceptibility worksheets with replicate tables are handled by `src/cwqc/susceptibility/` (see the README).
+- Multi-page worksheets and repeating groups (isolate tables, susceptibility zones).
 - Mapping file from worksheet fields to EDC item OIDs, so a real EDC export can be used without reshaping.
