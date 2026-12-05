@@ -6,7 +6,7 @@ In a clinical study, site staff record results by hand on paper worksheets, and 
 
 This project automates the tedious part and keeps a person in charge of the judgment calls:
 
-1. **Claude perceives.** A vision call reads each worksheet page and returns every field as `{value, confidence, evidence}` through a strict, schema-validated tool call.
+1. **Claude perceives.** A vision call reads each worksheet page and returns every field as `{value, confidence, evidence}` through a tool call that the code validates field by field.
 2. **Code judges.** Values are normalized and compared with the EDC export, then run through a registry of plain-Python QC rules. The model never decides whether something passes.
 3. **People review only what needs it.** Any field under the confidence threshold goes to a reviewer, with the model's description of what it saw. Everything else is reported in one Excel workbook per specimen.
 
@@ -83,36 +83,13 @@ def ar_plating_window(v):
 
 ## How the Claude API is used
 
-- **Structured output via strict tool use.** The worksheet schema in [`config/worksheet_schema.json`](config/worksheet_schema.json) becomes a tool definition with `strict: true`, so the tool input always matches the schema. Current models (Sonnet 5.5, Opus 5.5) don't accept forced `tool_choice`, so the request uses `auto` with an explicit instruction, and the parser fails loudly if no tool call comes back.
+- **Structured output via tool use.** The worksheet schema in [`config/worksheet_schema.json`](config/worksheet_schema.json) becomes a tool definition. Current models (Sonnet 5.5, Opus 5.5) don't accept forced `tool_choice`, so the request uses `auto` with an explicit instruction to call the tool. `strict` tool use isn't used, because a 31-field nested schema exceeds the API's grammar size limit; the parser validates each field instead, sends anything missing or malformed to review, and retries once if no tool call comes back.
 - **Per-field confidence and evidence.** Fields below `REVIEW_THRESHOLD` (0.8) are routed to a person instead of being trusted. The evidence string ("2+ circled and crossed out, 3+ circled with initials") tells the reviewer what to look at.
 - **Prompt caching.** The system prompt and tool definition carry `cache_control`, so a run of many worksheets pays for that prefix once.
 - **Message Batches.** `evals/run_eval.py --batch` submits every page as one batch for bulk runs at lower cost.
 - **Offline tests.** A fake client exercises request building and response parsing without network access.
 
 See [docs/architecture.md](docs/architecture.md) for the full design.
-
-## Second module: susceptibility worksheets and plate images
-
-`src/cwqc/susceptibility/` applies the same principle to a harder form: multi-page broth microdilution (MIC) worksheets with repeating groups. Each isolate is tested in triplicate on one or two panels, with a Result, Interp and Do Not Send column per replicate, and a status per panel and replicate. Its data lives in [`data/susceptibility/`](data/susceptibility/README.md), alongside BMD plate photos and purity plate photos.
-
-- **The synthetic sheets look scanned**, and each isolate's sheet uses one of four styles:
-  - typed;
-  - fully handwritten;
-  - typed with initialled strike-through corrections;
-  - handwritten with marks that should go to review: a value written over another, "≤" written as a bare "<", a "1" that reads as "7", a status tick between Approved and Repeat.
-- **Claude transcribes**, using `output_config.format` with a JSON schema. It copies what is written and marks uncertain readings. Purity photos get a separate call that reads the handwritten study ID and judges each plate pure or mixed.
-- **Rules decide:**
-  - Only Approved replicates without a Do Not Send mark are reported.
-  - Every value must be a legal two-fold result for that drug's range, so a misread "7" can't slip through.
-  - The newest re-issued worksheet wins.
-  - Further checks: replicate outliers, QC strain ranges, and an EDC comparison that names the error type (missing, extra, Do Not Send or unapproved result reported, dropped "<="/">", one dilution off, drug swap).
-- **Answer key:** every cell has an expected action (extract, exclude, review or superseded). `--grade` scores a run against it. Offline (`--mock`), the rules handle all 748 cells correctly and find all 18 planted EDC errors; that is a test of the rules, not of reading accuracy.
-
-```bash
-cwqc-ast "data/susceptibility/raw/Run #901" "data/susceptibility/raw/Run #902" --mock --grade data/susceptibility/answer_key
-cwqc-ast "data/susceptibility/raw/Run #901" "data/susceptibility/raw/Run #902" --grade data/susceptibility/answer_key  # Claude
-python -m cwqc.susceptibility.synth.generate     # rebuild the data (uses locally installed handwriting fonts)
-```
 
 ## Repository layout
 
@@ -126,8 +103,6 @@ src/cwqc/report.py             Excel workbook per specimen
 src/cwqc/cli.py                end-to-end pipeline
 scripts/make_synthetic_data.py synthetic forms, ground truth, mock EDC
 evals/run_eval.py              accuracy + calibration
-src/cwqc/susceptibility/       MIC worksheet module: extract, rules, grade, synth/ generator
-data/susceptibility/           scanned MIC worksheets, plate and purity photos, EDC export, answer key
 tests/                         offline pytest suite
 ```
 
