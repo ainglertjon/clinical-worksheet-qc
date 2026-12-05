@@ -1,10 +1,14 @@
 """Vision extraction: one Claude call per worksheet page, structured by a forced tool.
 
 Design choices
-- The worksheet tool is defined with strict: true, so its input always matches
-  the schema. Current Claude models (Sonnet 5.5, Opus 5.5) reject forced
+- The model answers through a worksheet tool whose schema comes from the
+  config. Current Claude models (Sonnet 5.5, Opus 5.5) reject forced
   tool_choice, so the request uses tool_choice auto plus an explicit
-  instruction to call the tool, and the parser fails loudly if it doesn't.
+  instruction to call the tool. strict tool use is not used: a 31-field
+  nested schema compiles to a grammar the API rejects as too large. Instead
+  the parser validates every field itself: a missing or malformed field is
+  sent to review with confidence 0, and a reply with no tool call is retried
+  once, then raises.
 - Every field carries value + confidence + evidence. Fields under
   REVIEW_THRESHOLD go to a human reviewer instead of being trusted.
 - The system prompt and tool definition are marked with cache_control, so a
@@ -79,7 +83,6 @@ def page_png(pdf_path: str | Path, dpi: int = 150) -> bytes:
 def build_request(png: bytes, ws_type: str) -> dict:
     """Messages API parameters for one worksheet image."""
     tool = build_tool(ws_type)
-    tool["strict"] = True
     tool["cache_control"] = {"type": "ephemeral"}
     return {
         "model": MODEL,
@@ -126,17 +129,22 @@ def parse_response(message, specimen_id: str, ws_type: str) -> Extraction:
 
     fields = {}
     for name in field_names(ws_type):
-        raw = tool_input.get(name) or {}
+        raw = tool_input.get(name)
+        if not isinstance(raw, dict):
+            fields[name] = FieldReading(None, 0.0, "missing or malformed in model output")
+            continue
         conf = raw.get("confidence", 0.0)
         try:
             conf = float(conf)
         except (TypeError, ValueError):
             conf = 0.0
-        # A field the model skipped is treated as unread, not as blank.
+        value = raw.get("value")
+        if value is not None and not isinstance(value, str):
+            value = str(value)
         fields[name] = FieldReading(
-            value=raw.get("value"),
-            confidence=max(0.0, min(1.0, conf)) if name in tool_input else 0.0,
-            evidence=raw.get("evidence", "" if name in tool_input else "missing from model output"),
+            value=value,
+            confidence=max(0.0, min(1.0, conf)),
+            evidence=str(raw.get("evidence", "")),
         )
     usage = _get(message, "usage")
     usage_d = {}
@@ -154,8 +162,14 @@ def extract(pdf_path: str | Path, specimen_id: str, ws_type: str, client=None) -
         import anthropic
 
         client = anthropic.Anthropic()
-    msg = client.messages.create(**build_request(page_png(pdf_path), ws_type))
-    return parse_response(msg, specimen_id, ws_type)
+    params = build_request(page_png(pdf_path), ws_type)
+    msg = client.messages.create(**params)
+    try:
+        return parse_response(msg, specimen_id, ws_type)
+    except ValueError:
+        # no tool call came back: retry once, then give up loudly
+        msg = client.messages.create(**params)
+        return parse_response(msg, specimen_id, ws_type)
 
 
 def mock_extract(ground_truth: dict, specimen_id: str, ws_type: str) -> Extraction:
