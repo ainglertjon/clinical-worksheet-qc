@@ -6,7 +6,7 @@ In a clinical study, site staff record results by hand on paper worksheets, and 
 
 This project automates the tedious part and keeps a person in charge of the judgment calls:
 
-1. **Claude perceives.** A vision call reads each worksheet page and returns every field as `{value, confidence, evidence}` through a forced tool call.
+1. **Claude perceives.** A vision call reads each worksheet page and returns every field as `{value, confidence, evidence}` through a strict, schema-validated tool call.
 2. **Code judges.** Values are normalized and compared with the EDC export, then run through a registry of plain-Python QC rules. The model never decides whether something passes.
 3. **People review only what needs it.** Any field under the confidence threshold goes to a reviewer, with the model's description of what it saw. Everything else is reported in one Excel workbook per specimen.
 
@@ -83,7 +83,7 @@ def ar_plating_window(v):
 
 ## How the Claude API is used
 
-- **Structured output via forced tool use.** The worksheet schema in [`config/worksheet_schema.json`](config/worksheet_schema.json) becomes a tool definition, and `tool_choice` forces the model to answer through it, so the response is always schema-shaped.
+- **Structured output via strict tool use.** The worksheet schema in [`config/worksheet_schema.json`](config/worksheet_schema.json) becomes a tool definition with `strict: true`, so the tool input always matches the schema. Current models (Sonnet 5.5, Opus 5.5) don't accept forced `tool_choice`, so the request uses `auto` with an explicit instruction, and the parser fails loudly if no tool call comes back.
 - **Per-field confidence and evidence.** Fields below `REVIEW_THRESHOLD` (0.8) are routed to a person instead of being trusted. The evidence string ("2+ circled and crossed out, 3+ circled with initials") tells the reviewer what to look at.
 - **Prompt caching.** The system prompt and tool definition carry `cache_control`, so a run of many worksheets pays for that prefix once.
 - **Message Batches.** `evals/run_eval.py --batch` submits every page as one batch for bulk runs at lower cost.

@@ -65,9 +65,7 @@ def build_tool(ws_type: str) -> dict:
                 },
                 "confidence": {
                     "type": "number",
-                    "minimum": 0,
-                    "maximum": 1,
-                    "description": "Probability that value is what the writer intended. "
+                    "description": "Between 0 and 1: probability that value is what the writer intended. "
                     "Use < 0.8 for faint, ambiguous, double-marked or illegible entries.",
                 },
                 "evidence": {
@@ -77,6 +75,7 @@ def build_tool(ws_type: str) -> dict:
                 },
             },
             "required": ["value", "confidence", "evidence"],
+            "additionalProperties": False,
         }
     return {
         "name": TOOL_NAME,
@@ -85,5 +84,6 @@ def build_tool(ws_type: str) -> dict:
             "type": "object",
             "properties": props,
             "required": list(props),
+            "additionalProperties": False,
         },
     }
