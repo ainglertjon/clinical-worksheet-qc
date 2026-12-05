@@ -1,8 +1,10 @@
 """Vision extraction: one Claude call per worksheet page, structured by a forced tool.
 
 Design choices
-- tool_choice forces the model to answer through the worksheet tool, so the
-  output is always schema-shaped JSON (no free-text parsing).
+- The worksheet tool is defined with strict: true, so its input always matches
+  the schema. Current Claude models (Sonnet 5.5, Opus 5.5) reject forced
+  tool_choice, so the request uses tool_choice auto plus an explicit
+  instruction to call the tool, and the parser fails loudly if it doesn't.
 - Every field carries value + confidence + evidence. Fields under
   REVIEW_THRESHOLD go to a human reviewer instead of being trusted.
 - The system prompt and tool definition are marked with cache_control, so a
@@ -23,7 +25,7 @@ from .schema import TOOL_NAME, build_tool, field_names
 
 MODEL = os.environ.get("CWQC_MODEL", "claude-sonnet-5-5")
 REVIEW_THRESHOLD = 0.8
-MAX_TOKENS = 4096
+MAX_TOKENS = 8192
 
 SYSTEM_PROMPT = """You transcribe handwritten clinical laboratory worksheets.
 
@@ -77,13 +79,14 @@ def page_png(pdf_path: str | Path, dpi: int = 150) -> bytes:
 def build_request(png: bytes, ws_type: str) -> dict:
     """Messages API parameters for one worksheet image."""
     tool = build_tool(ws_type)
+    tool["strict"] = True
     tool["cache_control"] = {"type": "ephemeral"}
     return {
         "model": MODEL,
         "max_tokens": MAX_TOKENS,
         "system": [{"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}],
         "tools": [tool],
-        "tool_choice": {"type": "tool", "name": TOOL_NAME},
+        "tool_choice": {"type": "auto"},
         "messages": [
             {
                 "role": "user",
@@ -96,7 +99,11 @@ def build_request(png: bytes, ws_type: str) -> dict:
                             "data": base64.standard_b64encode(png).decode(),
                         },
                     },
-                    {"type": "text", "text": f"Worksheet type: {ws_type}. Record every field."},
+                    {
+                        "type": "text",
+                        "text": f"Worksheet type: {ws_type}. Record every field by calling the "
+                        f"{TOOL_NAME} tool once. Do not answer in plain text.",
+                    },
                 ],
             }
         ],
