@@ -1,0 +1,16 @@
+run,isolate_no,accession,subject,organism,family,is_qc,positions,panels,worksheet_scenario,purity
+901,ATCC-25922,,,Escherichia coli,Enterobacterales,True,1,DEMO-GN-A DEMO-GN-B,typed,pure
+901,ATCC-27853,,,Pseudomonas aeruginosa,Pseudomonas,True,2,DEMO-GN-A DEMO-GN-B,corrected,pure
+901,ATCC-29213,,,Staphylococcus aureus,Staph,True,3,DEMO-GP-A,typed,pure
+901,1001,DEMO-S01-0001-1,DEMO-S01-0001,Escherichia coli,Enterobacterales,False,4 5 6,DEMO-GN-A DEMO-GN-B,typed,pure
+901,1002,DEMO-S01-0002-1,DEMO-S01-0002,Klebsiella pneumoniae,Enterobacterales,False,7 8 9,DEMO-GN-A DEMO-GN-B,manual,pure
+901,1003,DEMO-S01-0003-1,DEMO-S01-0003,Pseudomonas aeruginosa,Pseudomonas,False,10 11 12,DEMO-GN-A DEMO-GN-B,corrected,pure
+901,1004,DEMO-S01-0004-1,DEMO-S01-0004,Acinetobacter baumannii complex,Acinetobacter,False,13 14 15,DEMO-GN-A DEMO-GN-B,messy,mixed
+901,1005,DEMO-S01-0005-1,DEMO-S01-0005,Staphylococcus aureus,Staph,False,16 17 18,DEMO-GP-A,manual,pure
+901,1006,DEMO-S01-0006-1,DEMO-S01-0006,Enterobacter cloacae complex,Enterobacterales,False,19 20 21,DEMO-GN-A DEMO-GN-B,typed,pure
+902,ATCC-25922,,,Escherichia coli,Enterobacterales,True,1,DEMO-GN-A DEMO-GN-B,manual,pure
+902,ATCC-29213,,,Staphylococcus aureus,Staph,True,2,DEMO-GP-A,typed,pure
+902,1007,DEMO-S01-0007-1,DEMO-S01-0007,Klebsiella pneumoniae,Enterobacterales,False,3 4 5,DEMO-GN-A DEMO-GN-B,messy,mixed
+902,1008,DEMO-S01-0008-1,DEMO-S01-0008,Staphylococcus aureus,Staph,False,6 7 8,DEMO-GP-A,corrected,pure
+902,1009,DEMO-S01-0009-1,DEMO-S01-0009,Escherichia coli,Enterobacterales,False,9 10 11,DEMO-GN-A DEMO-GN-B,typed,pure
+902,1010,DEMO-S01-0010-1,DEMO-S01-0010,Pseudomonas aeruginosa,Pseudomonas,False,12 13 14,DEMO-GN-A DEMO-GN-B,manual,pure
