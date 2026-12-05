@@ -7,7 +7,7 @@ Reading handwriting is a perception problem, and a vision model is good at it. D
 ```mermaid
 flowchart LR
     PDF[Worksheet PDF] --> PNG[Render page<br/>pymupdf]
-    PNG --> EX[Claude vision call<br/>forced tool_choice]
+    PNG --> EX[Claude vision call<br/>strict tool]
     EX -->|value, confidence, evidence| N[Normalize]
     EDC[(EDC export CSV)] --> N
     N --> CMP[Field comparison]
@@ -22,7 +22,7 @@ flowchart LR
 
 - One request per worksheet page. The page is rendered at 150 dpi and sent as a base64 PNG.
 - The tool definition is generated from `config/worksheet_schema.json`. Each field is an object with `value` (string or null), `confidence` (0-1) and `evidence` (what is on the page). Field descriptions tell the model the expected format (YYYY-MM-DD, HH:MM, printed option text).
-- `tool_choice: {"type": "tool", "name": "record_worksheet"}` forces a structured answer.
+- The tool is `strict: true`, so its input always validates against the schema. `tool_choice` is `auto` (current models reject forced tool choice) and the user turn tells the model to call the tool; a response without a tool call raises an error instead of being half-parsed.
 - The system prompt states the transcription rules: record what is written, report corrections rather than struck-through values, and lower confidence for faint or double marks.
 - `cache_control` on the system prompt and tool caches the shared prefix across worksheets of the same type.
 - A field missing from the model's output is treated as unread (confidence 0, sent to review), never as blank.
