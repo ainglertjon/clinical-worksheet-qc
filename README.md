@@ -91,6 +91,29 @@ def ar_plating_window(v):
 
 See [docs/architecture.md](docs/architecture.md) for the full design.
 
+## Second module: susceptibility worksheets and plate images
+
+`src/cwqc/susceptibility/` applies the same principle to a harder form: multi-page broth microdilution (MIC) worksheets with repeating groups. Each isolate is tested in triplicate on one or two panels, with a Result, Interp and Do Not Send column per replicate, and a status per panel and replicate. Its data lives in [`data/susceptibility/`](data/susceptibility/README.md), alongside BMD plate photos and purity plate photos.
+
+- **The synthetic sheets look scanned**, and each isolate's sheet uses one of four styles:
+  - typed;
+  - fully handwritten;
+  - typed with initialled strike-through corrections;
+  - handwritten with marks that should go to review: a value written over another, "≤" written as a bare "<", a "1" that reads as "7", a status tick between Approved and Repeat.
+- **Claude transcribes**, using `output_config.format` with a JSON schema. It copies what is written and marks uncertain readings. Purity photos get a separate call that reads the handwritten study ID and judges each plate pure or mixed.
+- **Rules decide:**
+  - Only Approved replicates without a Do Not Send mark are reported.
+  - Every value must be a legal two-fold result for that drug's range, so a misread "7" can't slip through.
+  - The newest re-issued worksheet wins.
+  - Further checks: replicate outliers, QC strain ranges, and an EDC comparison that names the error type (missing, extra, Do Not Send or unapproved result reported, dropped "<="/">", one dilution off, drug swap).
+- **Answer key:** every cell has an expected action (extract, exclude, review or superseded). `--grade` scores a run against it. Offline (`--mock`), the rules handle all 748 cells correctly and find all 18 planted EDC errors; that is a test of the rules, not of reading accuracy.
+
+```bash
+cwqc-ast "data/susceptibility/raw/Run #901" "data/susceptibility/raw/Run #902" --mock --grade data/susceptibility/answer_key
+cwqc-ast "data/susceptibility/raw/Run #901" "data/susceptibility/raw/Run #902" --grade data/susceptibility/answer_key  # Claude
+python -m cwqc.susceptibility.synth.generate     # rebuild the data (uses locally installed handwriting fonts)
+```
+
 ## Repository layout
 
 ```
@@ -103,6 +126,8 @@ src/cwqc/report.py             Excel workbook per specimen
 src/cwqc/cli.py                end-to-end pipeline
 scripts/make_synthetic_data.py synthetic forms, ground truth, mock EDC
 evals/run_eval.py              accuracy + calibration
+src/cwqc/susceptibility/       MIC worksheet module: extract, rules, grade, synth/ generator
+data/susceptibility/           scanned MIC worksheets, plate and purity photos, EDC export, answer key
 tests/                         offline pytest suite
 ```
 

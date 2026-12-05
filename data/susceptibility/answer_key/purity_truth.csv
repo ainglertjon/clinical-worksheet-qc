@@ -1,0 +1,31 @@
+run,image,accession,organism,target,colonies,contaminant_colonies,pure
+901,DEMO-PNEU-01-DEMO-S01-0001-1-PP.jpg,DEMO-S01-0001-1,Escherichia coli,Rep 1,284,0,True
+901,DEMO-PNEU-01-DEMO-S01-0001-1-PP.jpg,DEMO-S01-0001-1,Escherichia coli,Rep 2,284,0,True
+901,DEMO-PNEU-01-DEMO-S01-0001-1-PP.jpg,DEMO-S01-0001-1,Escherichia coli,Rep 3,284,0,True
+901,DEMO-PNEU-01-DEMO-S01-0002-1-PP.jpg,DEMO-S01-0002-1,Klebsiella pneumoniae,Rep 1,284,0,True
+901,DEMO-PNEU-01-DEMO-S01-0002-1-PP.jpg,DEMO-S01-0002-1,Klebsiella pneumoniae,Rep 2,284,0,True
+901,DEMO-PNEU-01-DEMO-S01-0002-1-PP.jpg,DEMO-S01-0002-1,Klebsiella pneumoniae,Rep 3,284,0,True
+901,DEMO-PNEU-01-DEMO-S01-0003-1-PP.jpg,DEMO-S01-0003-1,Pseudomonas aeruginosa,Rep 1,284,0,True
+901,DEMO-PNEU-01-DEMO-S01-0003-1-PP.jpg,DEMO-S01-0003-1,Pseudomonas aeruginosa,Rep 2,284,0,True
+901,DEMO-PNEU-01-DEMO-S01-0003-1-PP.jpg,DEMO-S01-0003-1,Pseudomonas aeruginosa,Rep 3,284,0,True
+901,DEMO-PNEU-01-DEMO-S01-0004-1-PP.jpg,DEMO-S01-0004-1,Acinetobacter baumannii complex,Rep 1,284,0,True
+901,DEMO-PNEU-01-DEMO-S01-0004-1-PP.jpg,DEMO-S01-0004-1,Acinetobacter baumannii complex,Rep 2,284,6,False
+901,DEMO-PNEU-01-DEMO-S01-0004-1-PP.jpg,DEMO-S01-0004-1,Acinetobacter baumannii complex,Rep 3,284,0,True
+901,DEMO-PNEU-01-DEMO-S01-0005-1-PP.jpg,DEMO-S01-0005-1,Staphylococcus aureus,Rep 1,284,0,True
+901,DEMO-PNEU-01-DEMO-S01-0005-1-PP.jpg,DEMO-S01-0005-1,Staphylococcus aureus,Rep 2,284,0,True
+901,DEMO-PNEU-01-DEMO-S01-0005-1-PP.jpg,DEMO-S01-0005-1,Staphylococcus aureus,Rep 3,284,0,True
+901,DEMO-PNEU-01-DEMO-S01-0006-1-PP.jpg,DEMO-S01-0006-1,Enterobacter cloacae complex,Rep 1,284,0,True
+901,DEMO-PNEU-01-DEMO-S01-0006-1-PP.jpg,DEMO-S01-0006-1,Enterobacter cloacae complex,Rep 2,284,0,True
+901,DEMO-PNEU-01-DEMO-S01-0006-1-PP.jpg,DEMO-S01-0006-1,Enterobacter cloacae complex,Rep 3,284,0,True
+902,DEMO-PNEU-01-DEMO-S01-0007-1-PP.jpg,DEMO-S01-0007-1,Klebsiella pneumoniae,Rep 1,284,0,True
+902,DEMO-PNEU-01-DEMO-S01-0007-1-PP.jpg,DEMO-S01-0007-1,Klebsiella pneumoniae,Rep 2,284,7,False
+902,DEMO-PNEU-01-DEMO-S01-0007-1-PP.jpg,DEMO-S01-0007-1,Klebsiella pneumoniae,Rep 3,284,0,True
+902,DEMO-PNEU-01-DEMO-S01-0008-1-PP.jpg,DEMO-S01-0008-1,Staphylococcus aureus,Rep 1,284,0,True
+902,DEMO-PNEU-01-DEMO-S01-0008-1-PP.jpg,DEMO-S01-0008-1,Staphylococcus aureus,Rep 2,284,0,True
+902,DEMO-PNEU-01-DEMO-S01-0008-1-PP.jpg,DEMO-S01-0008-1,Staphylococcus aureus,Rep 3,284,0,True
+902,DEMO-PNEU-01-DEMO-S01-0009-1-PP.jpg,DEMO-S01-0009-1,Escherichia coli,Rep 1,284,0,True
+902,DEMO-PNEU-01-DEMO-S01-0009-1-PP.jpg,DEMO-S01-0009-1,Escherichia coli,Rep 2,284,0,True
+902,DEMO-PNEU-01-DEMO-S01-0009-1-PP.jpg,DEMO-S01-0009-1,Escherichia coli,Rep 3,284,0,True
+902,DEMO-PNEU-01-DEMO-S01-0010-1-PP.jpg,DEMO-S01-0010-1,Pseudomonas aeruginosa,Rep 1,284,0,True
+902,DEMO-PNEU-01-DEMO-S01-0010-1-PP.jpg,DEMO-S01-0010-1,Pseudomonas aeruginosa,Rep 2,284,0,True
+902,DEMO-PNEU-01-DEMO-S01-0010-1-PP.jpg,DEMO-S01-0010-1,Pseudomonas aeruginosa,Rep 3,284,0,True

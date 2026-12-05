@@ -1,0 +1,19 @@
+run,position,panel,testcode,type,worksheet_value,edc_value
+901,19,DEMO-GN-B,MIN,one_dilution_off,1,2
+901,4,DEMO-GN-A,SXT,one_dilution_off,2,4
+901,7,DEMO-GN-A,AMK,qualifier_dropped,<=0.5,0.5
+901,16,DEMO-GP-A,ERY,missing_result,0.5,
+901,14,DEMO-GN-A,TZP,drug_swap,2,4
+901,14,DEMO-GN-A,AMK,drug_swap,4,2
+901,7,DEMO-GN-B,ATM,reported_dns,0.25 (Do Not Send),0.25
+901,21,DEMO-GN-B,CST,reported_not_approved,8 (not approved),8
+901,1,DEMO-GN-A,FEP,one_dilution_off,2,4
+902,12,DEMO-GN-B,CST,one_dilution_off,2,4
+902,9,DEMO-GN-B,CZA,one_dilution_off,0.5,1
+902,8,DEMO-GP-A,VAN,qualifier_dropped,<=0.12,0.12
+902,10,DEMO-GN-A,SXT,missing_result,0.5,
+902,13,DEMO-GN-B,TGC,drug_swap,0.25,1
+902,13,DEMO-GN-B,C/T,drug_swap,1,0.25
+902,8,DEMO-GP-A,OXA,reported_dns,>8 (Do Not Send),>8
+902,9,DEMO-GN-A,MEM,reported_not_approved,0.03 (not approved),0.03
+902,1,DEMO-GN-A,LVX,one_dilution_off,1,2

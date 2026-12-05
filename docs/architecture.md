@@ -56,5 +56,5 @@ Rules live in a registry (`@rule(id, form, description)`), take the extracted va
 ## Not yet built
 
 - Reviewer view: page image beside the low-confidence fields, with accept/correct buttons.
-- Multi-page worksheets and repeating groups (isolate tables, susceptibility zones).
+- Repeating groups on the Gram stain and assay-run forms. Multi-page susceptibility worksheets with replicate tables are handled by `src/cwqc/susceptibility/` (see the README).
 - Mapping file from worksheet fields to EDC item OIDs, so a real EDC export can be used without reshaping.

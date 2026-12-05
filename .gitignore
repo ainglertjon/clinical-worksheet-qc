@@ -7,3 +7,4 @@ out/
 .pytest_cache/
 # mock eval output is ground truth echoed back, never a result
 evals/results_mock.*
+results*/
