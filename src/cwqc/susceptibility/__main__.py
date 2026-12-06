@@ -1,7 +1,8 @@
 """Clinical worksheet QC pipeline.
 
     cwqc-ast data/susceptibility/raw/"Run #901" data/susceptibility/raw/"Run #902"    # Claude
-    cwqc-ast data/susceptibility/raw/"Run #901" --mock                                # offline
+    cwqc-ast data/susceptibility/raw/"Run #901" --replay                              # saved Claude responses, no key
+    cwqc-ast data/susceptibility/raw/"Run #901" --mock                                # offline, from the answer key
     cwqc-ast ... --grade data/susceptibility/answer_key                               # score it
 
 Steps: read every worksheet page and purity photo (Claude, structured outputs), apply the
@@ -13,7 +14,10 @@ import json
 import sys
 from pathlib import Path
 
+from ..env import load_env
 from . import extract, grade, rules
+
+SAVED_RESPONSES = "data/susceptibility/claude_responses"
 
 
 def _write(path, rows, cols):
@@ -30,27 +34,35 @@ def main(argv=None):
     ap.add_argument("--edc", default="data/susceptibility/edc", help="folder of EDC export CSVs")
     ap.add_argument("--qc-ranges", default="data/susceptibility/reference/qc_ranges.csv")
     ap.add_argument("--mock", action="store_true", help="read from the answer key instead of calling Claude")
+    ap.add_argument("--replay", action="store_true",
+                    help="use only saved Claude responses (no API key, no API calls)")
+    ap.add_argument("--cache", default=SAVED_RESPONSES,
+                    help=f"folder of saved Claude responses, read and written by API runs (default {SAVED_RESPONSES})")
     ap.add_argument("--mock-noise", type=float, default=0.0, help="mock: chance of misreading a handwritten digit")
     ap.add_argument("--answer-key", default="data/susceptibility/answer_key")
     ap.add_argument("--grade", metavar="ANSWER_KEY", help="score the results against this answer key")
     ap.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh", "max"])
     ap.add_argument("--workers", type=int, default=4)
     args = ap.parse_args(argv)
+    if args.mock and args.replay:
+        ap.error("choose --mock or --replay, not both")
+    load_env()
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    extraction = {"worksheets": {}, "purity": {}, "usage": {}}
+    extraction = {"worksheets": {}, "purity": {}, "usage": {}, "responses": {}}
     for rd in args.run_dirs:
         print(f"reading {rd}")
         if args.mock:
             part = extract.read_run_mock(rd, args.answer_key, noise=args.mock_noise)
         else:
-            part = extract.read_run_api(rd, out / "cache", workers=args.workers, effort=args.effort)
+            part = extract.read_run_api(rd, args.cache, workers=args.workers, effort=args.effort, replay=args.replay)
         extraction["reader"] = part["reader"]
         extraction["worksheets"].update(part["worksheets"])
         extraction["purity"].update(part["purity"])
-        for k, v in part.get("usage", {}).items():
-            extraction["usage"][k] = extraction["usage"].get(k, 0) + v
+        for field in ("usage", "responses"):
+            for k, v in part.get(field, {}).items():
+                extraction[field][k] = extraction[field].get(k, 0) + v
     (out / "extraction.json").write_text(json.dumps(extraction, indent=1), encoding="utf-8")
 
     cells = rules.decide_cells(extraction)
@@ -67,7 +79,8 @@ def main(argv=None):
     _write(out / "purity_findings.csv", pur, ["image", "target", "finding", "detail"])
 
     counts = {a: sum(c["action"] == a for c in cells) for a in ("extract", "review", "exclude", "superseded")}
-    print(f"reader: {extraction['reader']}  usage: {extraction.get('usage') or '-'}")
+    print(f"reader: {extraction['reader']}  usage: {extraction.get('usage') or '-'}  "
+          f"responses: {extraction.get('responses') or '-'}")
     print(f"cells: {counts}")
     print(f"EDC findings: {len(edc)}, QC findings: {len(qc)}, purity findings: {len(pur)}")
     print(f"outputs in {out}/")

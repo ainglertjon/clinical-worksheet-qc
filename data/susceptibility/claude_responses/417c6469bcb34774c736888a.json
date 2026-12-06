@@ -1,0 +1,24 @@
+{
+ "study_id_written": "DEMO-S01-0008-1",
+ "run_written": "Run #902",
+ "plates": [
+  {
+   "target": "Rep 1",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Agar plate on Rep 1 (bottom left). Cream/pale-yellow colonies of similar size and texture on blood agar; no clearly different colony type seen."
+  },
+  {
+   "target": "Rep 2",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Agar plate on Rep 2 (bottom center). Uniform cream colonies. One small bright white spot near the upper left edge is most likely a light reflection, but it should be checked on the actual plate."
+  },
+  {
+   "target": "Rep 3",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Agar plate on Rep 3 (bottom right). Cream colonies of consistent size, colour and texture; no clearly different colony type seen."
+  }
+ ]
+}

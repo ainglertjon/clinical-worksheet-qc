@@ -1,0 +1,143 @@
+{
+ "page_type": "susceptibility",
+ "isolate_no": "ATCC-29213",
+ "sheet_date": "11/27/2026",
+ "run_number": 902,
+ "isolate_comment": "",
+ "panels": [
+  {
+   "panel": "DEMO-GP-A",
+   "statuses": [
+    {
+     "position": 2,
+     "status": "Approved",
+     "status_note": "",
+     "recorded_by": "Avery Morgan"
+    }
+   ],
+   "results": [
+    {
+     "drug_label": "Oxacillin",
+     "position": 2,
+     "value": "0.25",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "typed",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Vancomycin",
+     "position": 2,
+     "value": "0.5",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "typed",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Linezolid",
+     "position": 2,
+     "value": "4",
+     "interp": "I",
+     "do_not_send": false,
+     "entry": "typed",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Daptomycin",
+     "position": 2,
+     "value": "0.25",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "typed",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Clindamycin",
+     "position": 2,
+     "value": "0.12",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "typed",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Erythromycin",
+     "position": 2,
+     "value": "0.5",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "typed",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "TrimSulfa",
+     "position": 2,
+     "value": "2",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "typed",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Tetracycline",
+     "position": 2,
+     "value": "1",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "typed",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Minocycline",
+     "position": 2,
+     "value": "0.25",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "typed",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Gentamicin",
+     "position": 2,
+     "value": "2",
+     "interp": "I",
+     "do_not_send": false,
+     "entry": "typed",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Levofloxacin",
+     "position": 2,
+     "value": "1",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "typed",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,24 @@
+{
+ "study_id_written": "DEMO-S01-0010-1",
+ "run_written": "Run #902",
+ "plates": [
+  {
+   "target": "Rep 1",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Uniform small grey-white colonies throughout; no distinct second morphology seen."
+  },
+  {
+   "target": "Rep 2",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Uniform small grey-white colonies; a few near the top look slightly brighter, but no clearly distinct morphology."
+  },
+  {
+   "target": "Rep 3",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Uniform small grey-white colonies throughout; no distinct second morphology seen."
+  }
+ ]
+}

@@ -1,0 +1,24 @@
+{
+ "study_id_written": "DEMO-S01-0007-1",
+ "run_written": "902",
+ "plates": [
+  {
+   "target": "Rep 1",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Only uniform white-grey colonies of similar size and texture are visible on blood agar. The culture looks pure."
+  },
+  {
+   "target": "Rep 2",
+   "colony_types": 2,
+   "pure": false,
+   "note": "Most colonies are white-grey, but several distinct yellow colonies are scattered across the plate. These indicate a second organism, so the plate is mixed."
+  },
+  {
+   "target": "Rep 3",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Only uniform white-grey colonies are visible, with no differing morphologies. The culture looks pure."
+  }
+ ]
+}

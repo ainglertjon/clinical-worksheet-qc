@@ -1,0 +1,785 @@
+{
+ "page_type": "susceptibility",
+ "isolate_no": "1004",
+ "sheet_date": "11/25/2026",
+ "run_number": 901,
+ "isolate_comment": "purity mixed - see photo; Pos13 GN-A rpt - GC weak",
+ "panels": [
+  {
+   "panel": "DEMO-GN-A",
+   "statuses": [
+    {
+     "position": 13,
+     "status": "Repeat",
+     "status_note": "",
+     "recorded_by": "Avery Morgan"
+    },
+    {
+     "position": 14,
+     "status": "Approved",
+     "status_note": "",
+     "recorded_by": "Avery Morgan"
+    },
+    {
+     "position": 15,
+     "status": "unclear",
+     "status_note": "Tick sits over the word 'Approved', between the Approved and Repeat boxes; not clearly in either box.",
+     "recorded_by": "Avery Morgan"
+    }
+   ],
+   "results": [
+    {
+     "drug_label": "Amikacin",
+     "position": 13,
+     "value": "4",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Ceftazidime",
+     "position": 13,
+     "value": "<=0.25",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Ceftriaxone",
+     "position": 13,
+     "value": "4",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Cefepime",
+     "position": 13,
+     "value": "0.5",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Meropenem",
+     "position": 13,
+     "value": ">2",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Ciprofloxacin",
+     "position": 13,
+     "value": "2",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Levofloxacin",
+     "position": 13,
+     "value": "2",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Gentamicin",
+     "position": 13,
+     "value": "1",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "PipTazo",
+     "position": 13,
+     "value": "2",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "TrimSulfa",
+     "position": 13,
+     "value": ">16",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Tobramycin",
+     "position": 13,
+     "value": "0.5",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Amikacin",
+     "position": 14,
+     "value": "4",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Ceftazidime",
+     "position": 14,
+     "value": "<0.25",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "uncertain",
+     "note": "No line under '<'; may be intended as <=."
+    },
+    {
+     "drug_label": "Ceftriaxone",
+     "position": 14,
+     "value": "4",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Cefepime",
+     "position": 14,
+     "value": "0.5",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Meropenem",
+     "position": 14,
+     "value": ">2",
+     "interp": "R",
+     "do_not_send": true,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Ciprofloxacin",
+     "position": 14,
+     "value": "1",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Levofloxacin",
+     "position": 14,
+     "value": "4",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Gentamicin",
+     "position": 14,
+     "value": "0.5",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "PipTazo",
+     "position": 14,
+     "value": "2",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "TrimSulfa",
+     "position": 14,
+     "value": ">16",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Tobramycin",
+     "position": 14,
+     "value": "0.5",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Amikacin",
+     "position": 15,
+     "value": "4",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Ceftazidime",
+     "position": 15,
+     "value": "<=0.25",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Ceftriaxone",
+     "position": 15,
+     "value": "4",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Cefepime",
+     "position": 15,
+     "value": "0.5",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Meropenem",
+     "position": 15,
+     "value": ">2",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Ciprofloxacin",
+     "position": 15,
+     "value": "2",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Levofloxacin",
+     "position": 15,
+     "value": "2",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Gentamicin",
+     "position": 15,
+     "value": "0.5",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "PipTazo",
+     "position": 15,
+     "value": "2",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "TrimSulfa",
+     "position": 15,
+     "value": ">16",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Tobramycin",
+     "position": 15,
+     "value": "0.5",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    }
+   ]
+  },
+  {
+   "panel": "DEMO-GN-B",
+   "statuses": [
+    {
+     "position": 13,
+     "status": "Approved",
+     "status_note": "",
+     "recorded_by": "Avery Morgan"
+    },
+    {
+     "position": 14,
+     "status": "Approved",
+     "status_note": "",
+     "recorded_by": "Avery Morgan"
+    },
+    {
+     "position": 15,
+     "status": "Approved",
+     "status_note": "",
+     "recorded_by": "Avery Morgan"
+    }
+   ],
+   "results": [
+    {
+     "drug_label": "CeftazAvi",
+     "position": 13,
+     "value": "<=0.06",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "CeftolTazo",
+     "position": 13,
+     "value": "8",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Aztreonam",
+     "position": 13,
+     "value": "0.25",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Imipenem",
+     "position": 13,
+     "value": "7",
+     "interp": "I",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "uncertain",
+     "note": "Digit shaped like 7; could be read as 1."
+    },
+    {
+     "drug_label": "Minocycline",
+     "position": 13,
+     "value": "0.25",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Colistin",
+     "position": 13,
+     "value": ">16",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "AmoxClav",
+     "position": 13,
+     "value": "4",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Ertapenem",
+     "position": 13,
+     "value": "0.03",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "0.015",
+     "legibility": "uncertain",
+     "note": "Value written over another value without strike-through; underlying value hard to read (possibly 0.015)."
+    },
+    {
+     "drug_label": "Cefoxitin",
+     "position": 13,
+     "value": "2",
+     "interp": "S",
+     "do_not_send": true,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Tigecycline",
+     "position": 13,
+     "value": ">4",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Tobramycin",
+     "position": 13,
+     "value": "16",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "CeftazAvi",
+     "position": 14,
+     "value": "<=0.06",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "CeftolTazo",
+     "position": 14,
+     "value": "8",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Aztreonam",
+     "position": 14,
+     "value": "0.25",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Imipenem",
+     "position": 14,
+     "value": "1",
+     "interp": "I",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Minocycline",
+     "position": 14,
+     "value": "0.25",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Colistin",
+     "position": 14,
+     "value": ">16",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "AmoxClav",
+     "position": 14,
+     "value": "4",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Ertapenem",
+     "position": 14,
+     "value": "0.03",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Cefoxitin",
+     "position": 14,
+     "value": "1",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Tigecycline",
+     "position": 14,
+     "value": ">4",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Tobramycin",
+     "position": 14,
+     "value": "8",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "CeftazAvi",
+     "position": 15,
+     "value": "<=0.06",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "CeftolTazo",
+     "position": 15,
+     "value": "8",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Aztreonam",
+     "position": 15,
+     "value": "0.25",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Imipenem",
+     "position": 15,
+     "value": "0.5",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Minocycline",
+     "position": 15,
+     "value": "<=0.12",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Colistin",
+     "position": 15,
+     "value": ">16",
+     "interp": "R",
+     "do_not_send": true,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "AmoxClav",
+     "position": 15,
+     "value": "4",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Ertapenem",
+     "position": 15,
+     "value": "0.03",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Cefoxitin",
+     "position": 15,
+     "value": "<=0.5",
+     "interp": "S",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Tigecycline",
+     "position": 15,
+     "value": ">4",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    },
+    {
+     "drug_label": "Tobramycin",
+     "position": 15,
+     "value": "16",
+     "interp": "R",
+     "do_not_send": false,
+     "entry": "handwritten",
+     "struck_value": "",
+     "legibility": "clear",
+     "note": ""
+    }
+   ]
+  }
+ ]
+}

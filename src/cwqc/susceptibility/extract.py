@@ -48,22 +48,38 @@ def photo_jpeg(path, max_side=1800):
 
 # --------------------------------------------------------------------------------- api
 class ClaudeReader:
-    def __init__(self, cache_dir, effort="medium"):
+    """Calls Claude once per image and saves each response in `cache_dir`, keyed by the image,
+    model, prompt version and effort. With replay=True it only reads saved responses, so a run
+    recorded once (and committed) can be reproduced by anyone without an API key."""
+
+    def __init__(self, cache_dir, effort="medium", replay=False):
+        self.cache = Path(cache_dir)
+        self.effort = effort
+        self.replay = replay
+        self.usage = defaultdict(int)
+        self.served = defaultdict(int)
+        if replay:
+            self.client = None
+            return
         import os
         import anthropic
         if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
-            raise SystemExit("ANTHROPIC_API_KEY is not set. Set it, or run with --mock to test offline.")
+            raise SystemExit("ANTHROPIC_API_KEY is not set. Put it in a .env file (see .env.example) or set it in "
+                             "your shell. Without a key, use --replay (saved Claude responses) or --mock.")
         self.client = anthropic.Anthropic()
-        self.cache = Path(cache_dir)
         self.cache.mkdir(parents=True, exist_ok=True)
-        self.effort = effort
-        self.usage = defaultdict(int)
 
     def _call(self, image, media_type, system, schema, ask):
         key = hashlib.sha256(image + f"{MODEL}|{PROMPT_VERSION}|{self.effort}|{system}".encode()).hexdigest()[:24]
         hit = self.cache / f"{key}.json"
         if hit.exists():
+            self.served["saved"] += 1
             return json.loads(hit.read_text(encoding="utf-8"))
+        if self.replay:
+            raise SystemExit(f"--replay: no saved response for an image in {self.cache} (key {key}). The saved "
+                             f"responses were recorded for other files, effort or prompt version; run with an API "
+                             f"key to record them.")
+        self.served["api"] += 1
         with self.client.messages.stream(
             model=MODEL,
             max_tokens=32000,
@@ -91,8 +107,8 @@ class ClaudeReader:
         return self._call(jpg, "image/jpeg", PURITY_PROMPT, PURITY_SCHEMA, "Read this purity plate photo.")
 
 
-def read_run_api(run_dir, cache_dir, workers=4, effort="medium", log=print):
-    reader = ClaudeReader(cache_dir, effort)
+def read_run_api(run_dir, cache_dir, workers=4, effort="medium", log=print, replay=False):
+    reader = ClaudeReader(cache_dir, effort, replay=replay)
     pdfs, photos = find_inputs(run_dir)
     jobs = [("ws", pdf.name, i, png) for pdf in pdfs for i, png in enumerate(page_pngs(pdf), 1)]
     jobs += [("pp", ph.name, 0, photo_jpeg(ph)) for ph in photos]
@@ -107,6 +123,9 @@ def read_run_api(run_dir, cache_dir, workers=4, effort="medium", log=print):
         done = list(ex.map(run, jobs))
     result = _assemble(done)
     result["usage"] = dict(reader.usage)
+    result["responses"] = dict(reader.served)
+    if replay:
+        result["reader"] = f"{MODEL} (replayed from saved responses)"
     return result
 
 

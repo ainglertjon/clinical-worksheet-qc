@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from cwqc import extract as X  # noqa: E402
 from cwqc.compare import normalize  # noqa: E402
+from cwqc.env import load_env  # noqa: E402
 from cwqc.schema import load_schema, worksheet  # noqa: E402
 
 
@@ -136,6 +137,7 @@ def main(argv=None):
     ap.add_argument("--batch", action="store_true")
     ap.add_argument("--out", type=Path, default=None, help="markdown output (default evals/results[_mock].md)")
     args = ap.parse_args(argv)
+    load_env()
 
     truth = load_truth(args.data)
     extractions = run_extractions(truth, args.data, args.mock, args.batch)

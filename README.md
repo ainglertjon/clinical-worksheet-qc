@@ -22,13 +22,19 @@ python scripts/make_synthetic_data.py     # regenerate the demo specimens (alrea
 pytest -q                                 # offline tests, no API key needed
 cwqc --mock                               # full pipeline offline -> out/<specimen>_QC.xlsx
 
-export ANTHROPIC_API_KEY=...
+cp .env.example .env                      # then paste your key into .env (git-ignored)
 cwqc                                      # real extraction with Claude
 python evals/run_eval.py                  # accuracy and calibration vs ground truth
 python evals/run_eval.py --batch          # same, via the Message Batches API
 ```
 
 `--mock` replays ground truth so the plumbing can be tested in CI. It is never reported as accuracy.
+
+### API key
+
+The key is read from `ANTHROPIC_API_KEY`. Either put it in a `.env` file in the repo folder (copy `.env.example`; the file is git-ignored) or set it in your shell (`export ANTHROPIC_API_KEY=...`, or on Windows `setx ANTHROPIC_API_KEY "..."` and open a new terminal). A variable set in the shell takes precedence over `.env`. Never commit a key; give it a spend limit in the Anthropic Console.
+
+No key? The susceptibility module ships with the Claude responses from a recorded run, so `cwqc-ast ... --replay` reproduces real model output offline (see below).
 
 ## Demo specimens
 
@@ -91,6 +97,33 @@ def ar_plating_window(v):
 
 See [docs/architecture.md](docs/architecture.md) for the full design.
 
+## Second module: susceptibility worksheets and plate images
+
+`src/cwqc/susceptibility/` applies the same principle to a harder form: multi-page broth microdilution (MIC) worksheets with repeating groups. Each isolate is tested in triplicate on one or two panels, with a Result, Interp and Do Not Send column per replicate, and a status per panel and replicate. Its data lives in [`data/susceptibility/`](data/susceptibility/README.md), alongside BMD plate photos and purity plate photos.
+
+- **The synthetic sheets look scanned**, and each isolate's sheet uses one of four styles:
+  - typed;
+  - fully handwritten;
+  - typed with initialled strike-through corrections;
+  - handwritten with marks that should go to review: a value written over another, "≤" written as a bare "<", a "1" that reads as "7", a status tick between Approved and Repeat.
+- **Claude transcribes**, using `output_config.format` with a JSON schema. It copies what is written and marks uncertain readings. Purity photos get a separate call that reads the handwritten study ID and judges each plate pure or mixed.
+- **Rules decide:**
+  - Only Approved replicates without a Do Not Send mark are reported.
+  - Every value must be a legal two-fold result for that drug's range, so a misread "7" can't slip through.
+  - The newest re-issued worksheet wins.
+  - Further checks: replicate outliers, QC strain ranges, and an EDC comparison that names the error type (missing, extra, Do Not Send or unapproved result reported, dropped "<="/">", one dilution off, drug swap).
+- **Recorded responses:** every Claude response is saved in `data/susceptibility/claude_responses/`, keyed by image, model, prompt version and effort. `--replay` reads only those files, so anyone can rerun the pipeline on real model output without a key. An API run reuses them and calls Claude only for images it hasn't seen.
+- **Answer key:** every cell has an expected action (extract, exclude, review or superseded). `--grade` scores a run against it. Offline (`--mock`), the rules handle all 748 cells correctly and find all 18 planted EDC errors; that is a test of the rules, not of reading accuracy.
+
+```bash
+cwqc-ast "data/susceptibility/raw/Run #901" "data/susceptibility/raw/Run #902" --replay --grade data/susceptibility/answer_key  # recorded Claude run, no key
+cwqc-ast "data/susceptibility/raw/Run #901" "data/susceptibility/raw/Run #902" --grade data/susceptibility/answer_key  # live Claude run
+cwqc-ast "data/susceptibility/raw/Run #901" "data/susceptibility/raw/Run #902" --mock --grade data/susceptibility/answer_key    # rules only
+python -m cwqc.susceptibility.synth.generate     # rebuild the data (uses locally installed handwriting fonts)
+```
+
+If `cwqc-ast` isn't found (pip's Scripts folder isn't on PATH), use `python -m cwqc.susceptibility` instead.
+
 ## Repository layout
 
 ```
@@ -103,6 +136,8 @@ src/cwqc/report.py             Excel workbook per specimen
 src/cwqc/cli.py                end-to-end pipeline
 scripts/make_synthetic_data.py synthetic forms, ground truth, mock EDC
 evals/run_eval.py              accuracy + calibration
+src/cwqc/susceptibility/       MIC worksheet module: extract, rules, grade, synth/ generator
+data/susceptibility/           scanned MIC worksheets, plate and purity photos, EDC export, answer key, recorded Claude responses
 tests/                         offline pytest suite
 ```
 

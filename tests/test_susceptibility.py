@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -98,15 +101,49 @@ class _FakeStream:
         return self.msg
 
 
-def test_request_shape_and_cache(tmp_path):
+def test_request_shape_and_cache(tmp_path, monkeypatch):
     calls = []
     reader = X.ClaudeReader.__new__(X.ClaudeReader)
     reader.client = SimpleNamespace(messages=SimpleNamespace(stream=lambda **kw: _FakeStream(calls, kw)))
-    reader.cache, reader.effort, reader.usage = tmp_path, "medium", {"input_tokens": 0, "output_tokens": 0}
+    reader.cache, reader.effort, reader.replay = tmp_path, "medium", False
+    reader.usage, reader.served = {"input_tokens": 0, "output_tokens": 0}, {"saved": 0, "api": 0}
     out = reader.worksheet_page(b"\x89PNG fake")
     reader.worksheet_page(b"\x89PNG fake")                  # second call is served from the cache
     assert out["page_type"] == "other" and len(calls) == 1
+    assert reader.served == {"saved": 1, "api": 1}
     kw = calls[0]
     assert kw["model"] == "claude-opus-5-5"
     assert kw["output_config"]["format"] == {"type": "json_schema", "schema": WORKSHEET_SCHEMA}
     assert kw["messages"][0]["content"][0]["source"]["media_type"] == "image/png"
+
+    # replay: the saved response is served with no key and no client; an unseen image fails clearly
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    replay = X.ClaudeReader(tmp_path, "medium", replay=True)
+    assert replay.client is None
+    assert replay.worksheet_page(b"\x89PNG fake") == out
+    with pytest.raises(SystemExit, match="no saved response"):
+        replay.worksheet_page(b"\x89PNG other")
+
+
+def test_missing_key_message(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    with pytest.raises(SystemExit, match="--replay"):
+        X.ClaudeReader(tmp_path)
+
+
+def test_env_file(tmp_path, monkeypatch):
+    from cwqc.env import find_env, load_env
+    (tmp_path / ".env").write_text('# comment\nexport CWQC_T1="quoted value"\nCWQC_T2=plain  # note\n'
+                                   "CWQC_T3=from file\n", encoding="utf-8")
+    sub = tmp_path / "a" / "b"
+    sub.mkdir(parents=True)
+    monkeypatch.setenv("CWQC_T3", "from shell")
+    for k in ("CWQC_T1", "CWQC_T2"):
+        monkeypatch.delenv(k, raising=False)
+    assert find_env(sub) == tmp_path / ".env"           # found from a subfolder
+    load_env(find_env(sub))
+    assert os.environ["CWQC_T1"] == "quoted value"
+    assert os.environ["CWQC_T2"] == "plain"
+    assert os.environ["CWQC_T3"] == "from shell"        # the shell wins over .env

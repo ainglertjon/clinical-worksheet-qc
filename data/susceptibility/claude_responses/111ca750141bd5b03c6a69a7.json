@@ -1,0 +1,24 @@
+{
+ "study_id_written": "DEMO-S01-0001-1",
+ "run_written": "Run#901",
+ "plates": [
+  {
+   "target": "Rep 1",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Uniform small white-grey, smooth, glistening colonies with only minor size variation; no distinct second morphology seen."
+  },
+  {
+   "target": "Rep 2",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Uniform small white-grey, smooth colonies across all streak areas; no differing colonies seen."
+  },
+  {
+   "target": "Rep 3",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Uniform small white-grey, smooth colonies; consistent size, colour and texture."
+  }
+ ]
+}

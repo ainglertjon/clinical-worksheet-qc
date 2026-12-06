@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import extract as X
 from .compare import compare, load_edc
+from .env import load_env
 from .qc_rules import FLAG, run_rules
 from .report import write_report
 from .schema import ROOT, load_schema
@@ -59,6 +60,7 @@ def main(argv=None):
     ap.add_argument("--specimen", help="process one specimen folder only")
     ap.add_argument("--mock", action="store_true", help="use ground truth instead of the API (offline)")
     args = ap.parse_args(argv)
+    load_env()
 
     edc = load_edc(args.edc or args.data / "edc_export.csv")
     dirs = specimens(args.data)

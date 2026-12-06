@@ -1,0 +1,24 @@
+{
+ "study_id_written": "DEMO-S01-0003-1",
+ "run_written": "Run #901",
+ "plates": [
+  {
+   "target": "Rep 1",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Left plate in the bottom row; its target label is covered, so this assumes left-to-right Rep 1 to 3. Small grey-green colonies, uniform in size, colour and texture."
+  },
+  {
+   "target": "Rep 2",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Middle plate in the bottom row; its target label is covered, so this assumes left-to-right Rep 1 to 3. Small grey-green colonies, uniform morphology."
+  },
+  {
+   "target": "Rep 3",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Right plate in the bottom row; its target label is covered, so this assumes left-to-right Rep 1 to 3. Small grey-green colonies, uniform morphology."
+  }
+ ]
+}

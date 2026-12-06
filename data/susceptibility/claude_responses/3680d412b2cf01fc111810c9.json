@@ -1,0 +1,24 @@
+{
+ "study_id_written": "DEMO-S01-0005-1",
+ "run_written": "901",
+ "plates": [
+  {
+   "target": "Rep 1",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Uniform small cream-white colonies with surrounding hemolysis zones; no differing colonies seen. Plate covers the Rep 1 target label."
+  },
+  {
+   "target": "Rep 2",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Uniform small cream-white colonies with hemolysis zones throughout the streak; no differing colonies seen."
+  },
+  {
+   "target": "Rep 3",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Uniform small cream-white colonies with hemolysis zones; no differing colonies seen."
+  }
+ ]
+}

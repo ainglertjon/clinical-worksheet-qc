@@ -1,0 +1,24 @@
+{
+ "study_id_written": "DEMO-S01-0002-1",
+ "run_written": "#901",
+ "plates": [
+  {
+   "target": "Rep 1",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Uniform small, smooth, cream-white colonies on blood agar; no distinct contaminant morphology seen."
+  },
+  {
+   "target": "Rep 2",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Uniform small, smooth, cream-white colonies; the few slightly brighter colonies near the left edge look like lighting or glare rather than a different morphology."
+  },
+  {
+   "target": "Rep 3",
+   "colony_types": 1,
+   "pure": true,
+   "note": "Uniform small, smooth, cream-white colonies; no different morphology seen."
+  }
+ ]
+}
