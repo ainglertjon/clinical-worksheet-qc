@@ -7,7 +7,7 @@ Steps (each needs the previous one once per form):
 
     python -m cwqc.review template blank_gram.pdf --form GRAM
     python -m cwqc.review map export.xlsx --form GRAM [--sheet "Site-Micro"] [--offline]
-    python -m cwqc.review run export.xlsx GRAM=filled/DEMO-0001-gs.pdf ... [--out review.xlsx]
+    python -m cwqc.review run export.xlsx GRAM=filled/DEMO-0001-gs.pdf ... [--checks checks.json] [--out review.xlsx]
 
 The score counts only fields that exist on both sides (mapped). Every mismatch and every
 low-confidence reading is listed for a person to decide; the tool never decides alone.
@@ -23,6 +23,7 @@ from pathlib import Path
 from . import export as E
 from . import extract as X
 from . import mapping as M
+from . import crosscheck as C
 from . import template as T
 from .compare import normalize
 from .schema import worksheet
@@ -180,7 +181,7 @@ def score(rows):
     }
 
 
-def write_workbook(rows, out):
+def write_workbook(rows, out, cross=None):
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
 
@@ -216,6 +217,17 @@ def write_workbook(rows, out):
     for col, w in zip("ABCDEFGHIJ", [10, 12, 28, 40, 20, 20, 24, 11, 12, 60]):
         d.column_dimensions[col].width = w
     d.freeze_panes = "A2"
+    if cross:
+        x = wb.create_sheet("Cross-checks")
+        x.append(["Sample", "Check", "Entry A", "Rule", "Entry B", "A value", "B value", "Result", "Why"])
+        xf = {"PASS": "E2EFDA", "FAIL": "F8CBAD", "UNCHECKED": "D9D9D9"}
+        for c in sorted(cross, key=lambda c: ({"FAIL": 0, "UNCHECKED": 1, "PASS": 2}[c.status], c.subject)):
+            x.append([c.subject, c.name, c.a, C.RELS[c.rel], c.b, c.a_value, c.b_value, c.status, c.why])
+            x.cell(x.max_row, 8).fill = PatternFill("solid", fgColor=xf[c.status])
+        for c in x[1]:
+            c.font = Font(bold=True)
+        for col, w in zip("ABCDEFGHI", [10, 36, 26, 16, 26, 14, 14, 11, 50]):
+            x.column_dimensions[col].width = w
     wb.save(out)
     return total
 
@@ -239,6 +251,7 @@ def main(argv=None):
     r.add_argument("worksheets", nargs="+", help="FORM=path.pdf")
     r.add_argument("--subject-column")
     r.add_argument("--out", default="review.xlsx")
+    r.add_argument("--checks", help="cross-checks JSON (list, or the browser page's saved setup)")
     a = ap.parse_args(argv)
 
     def ask(q):
@@ -271,9 +284,12 @@ def main(argv=None):
             form_id, pdf = spec.split("=", 1)
             print(f"reviewing {pdf} as {form_id} ...", flush=True)
             rows += review_one(pdf, form_id, ex)
-        total = write_workbook(rows, a.out)
+        cross = C.evaluate(C.load(a.checks), rows) if a.checks else []
+        total = write_workbook(rows, a.out, cross)
+        failed = sum(c.status == "FAIL" for c in cross)
         print(f"\nScore {total['score']}%: {total['match']} of {total['compared']} compared fields match; "
-              f"{total['mismatch']} mismatches, {total['review']} need review. -> {a.out}")
+              f"{total['mismatch']} mismatches, {total['review']} need review, {total['missing']} missing entries"
+              + (f", {failed} of {len(cross)} cross-checks failed" if cross else "") + f". -> {a.out}")
 
 
 if __name__ == "__main__":
