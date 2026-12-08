@@ -19,7 +19,7 @@ from .schema import ROOT, load_schema
 
 
 def specimens(data_dir: Path) -> list[Path]:
-    return sorted(p for p in data_dir.iterdir() if p.is_dir() and any(p.glob("*.pdf")))
+    return sorted(p for p in data_dir.iterdir() if p.is_dir() and (p / "ground_truth.json").exists())
 
 
 def process(spec_dir: Path, edc: dict, out_dir: Path, mock: bool = False, client=None) -> dict:
