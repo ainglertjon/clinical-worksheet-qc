@@ -1,0 +1,8 @@
+Subject ID,Form,Workflow type,Run date,Sample prep start time,Time plated,Dilution plated,Instrument ID,Flow-through volume > 7 mL?,If < 7 mL: volume recorded?,If < 7 mL: repeat prep performed?,Worksheet complete?,Comments
+DEMO-0001,Assay-Run,ETA,02-Nov-2026,10:05,12:40,1:10,INS-02,Yes,N/A,N/A,Yes,N/A
+DEMO-0002,Assay-Run,BAL,02-Nov-2026,08:30,13:21,1:10,INS-02,Yes,No,N/A,Yes,N/A
+DEMO-0003,Assay-Run,BAL,02-Nov-2026,09:40,11:05,1:10,INS-02,Yes,N/A,N/A,Yes,N/A
+DEMO-0004,Assay-Run,ETA,04-Nov-2026,09:50,11:45,1:10,INS-02,Yes,N/A,N/A,Yes,N/A
+DEMO-0005,Assay-Run,ETA,02-Nov-2026,10:05,12:40,1:10,INS-02,Yes,N/A,N/A,Yes,N/A
+DEMO-0006,Assay-Run,BAL,02-Nov-2026,10:05,12:40,1:100,INS-02,Yes,N/A,N/A,Yes,N/A
+DEMO-0007,Assay-Run,Sputum,04-Dec-2026,14:50,16:05,1:10,INS-02,Yes,N/A,N/A,Yes,N/A
