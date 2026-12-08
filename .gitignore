@@ -8,3 +8,10 @@ out/
 # mock eval output is ground truth echoed back, never a result
 evals/results_mock.*
 results*/
+
+# generic reviewer: per-user templates and column maps
+library/
+
+# OCR runtime for web/ (scripts/fetch_web_ocr.sh)
+web/ocr/*.js
+web/ocr/*.txt
