@@ -11,14 +11,32 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SCHEMA = ROOT / "config" / "worksheet_schema.json"
+LIBRARY = ROOT / "library"  # one JSON per form created from a blank worksheet
 
 TOOL_NAME = "record_worksheet"
 
 
 @lru_cache(maxsize=4)
 def load_schema(path: str | Path = DEFAULT_SCHEMA) -> dict:
-    with open(path, encoding="utf-8") as fh:
-        return json.load(fh)["worksheets"]
+    """All known forms: the built-in config (if present) plus every form in library/."""
+    forms = {}
+    p = Path(path)
+    if p.exists():
+        with open(p, encoding="utf-8") as fh:
+            forms.update(json.load(fh)["worksheets"])
+    if LIBRARY.exists():
+        for f in sorted(LIBRARY.glob("*.json")):
+            forms[f.stem] = json.loads(f.read_text(encoding="utf-8"))
+    return forms
+
+
+def save_form(form_id: str, form: dict) -> Path:
+    """Add a form to the library and clear the cache so it is visible at once."""
+    LIBRARY.mkdir(exist_ok=True)
+    out = LIBRARY / f"{form_id}.json"
+    out.write_text(json.dumps(form, indent=1), encoding="utf-8")
+    load_schema.cache_clear()
+    return out
 
 
 def worksheet(ws_type: str, path: str | Path = DEFAULT_SCHEMA) -> dict:
@@ -38,6 +56,8 @@ def _field_description(f: dict) -> str:
     if t == "choice":
         how = "circled" if f.get("mark") == "circle" else "checked"
         desc += f". Report the option that is {how}, exactly as printed: {', '.join(f['options'])}."
+    elif t == "multi":
+        desc += f". Report every option that is checked, comma-separated, from: {', '.join(f['options'])}. null if none."
     elif t == "checkbox":
         desc += '. Report "checked" or "unchecked".'
     elif t == "date":
@@ -46,6 +66,10 @@ def _field_description(f: dict) -> str:
         desc += ". Report as HH:MM (24 hour)."
     elif t == "initials":
         desc += ". Report the handwritten initials in capitals."
+    elif t == "number":
+        desc += ". Report the number as written."
+    if f.get("page", 1) > 1:
+        desc += f" (page {f['page']})"
     return desc
 
 

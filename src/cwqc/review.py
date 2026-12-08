@@ -1,0 +1,254 @@
+"""Generic worksheet reviewer: filled worksheets + EDC export -> score and review.
+
+Steps (each needs the previous one once per form):
+  1. template  blank worksheet  -> field list   (saved in library/<form>.json)
+  2. map       data export      -> column map   (saved in library/maps/<form>.json)
+  3. run       filled worksheets + export -> review workbook with a score
+
+    python -m cwqc.review template blank_gram.pdf --form GRAM
+    python -m cwqc.review map export.xlsx --form GRAM [--sheet "Site-Micro"] [--offline]
+    python -m cwqc.review run export.xlsx GRAM=filled/DEMO-0001-gs.pdf ... [--out review.xlsx]
+
+The score counts only fields that exist on both sides (mapped). Every mismatch and every
+low-confidence reading is listed for a person to decide; the tool never decides alone.
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import export as E
+from . import extract as X
+from . import mapping as M
+from . import template as T
+from .compare import normalize
+from .schema import worksheet
+
+TRUE = {"checked", "yes", "y", "true", "1", "x"}
+FALSE = {"unchecked", "no", "n", "false", "0", ""}
+
+
+def _loose(s):
+    return re.sub(r"[^a-z0-9<>=+.]", "", (s or "").lower())
+
+
+# Site shorthand -> EDC wording. Applied to both sides before comparing.
+ORGANISM_CODES = {
+    "saur": "staphylococcus aureus", "kpne": "klebsiella pneumoniae", "ecol": "escherichia coli",
+    "paer": "pseudomonas aeruginosa", "abau": "acinetobacter baumannii", "eclo": "enterobacter cloacae",
+    "kaer": "klebsiella aerogenes", "koxy": "klebsiella oxytoca", "smar": "serratia marcescens",
+    "pmir": "proteus mirabilis", "cfre": "citrobacter freundii", "ckos": "citrobacter koseri",
+    "smal": "stenotrophomonas maltophilia", "spne": "streptococcus pneumoniae",
+    "hinf": "haemophilus influenzae", "mcat": "moraxella catarrhalis",
+}
+ALIASES = {**ORGANISM_CODES,
+           "yes (frozen f/ spo)": "yes", "frozen f/ ref. cx": "yes"}  # EDC has Yes/No only
+
+
+def _alias(v):
+    return ALIASES.get(str(v).strip().lower(), v) if v is not None else v
+
+
+def same(ws_value, edc_value, ftype) -> bool:
+    """Equal after normalization, tolerant of EDC codes and abbreviated options."""
+    ws_value, edc_value = _alias(ws_value), _alias(edc_value)
+    if normalize(ws_value, ftype) == "N/A" and normalize(edc_value, ftype) is None:
+        return True  # N/A on paper = left blank in the EDC
+    if ftype == "checkbox":
+        a = str(ws_value or "").strip().lower()
+        b = str(edc_value or "").strip().lower()
+        return (a in TRUE) == (b in TRUE) if (a in TRUE | FALSE and b in TRUE | FALSE) else _loose(a) == _loose(b)
+    a, b = normalize(ws_value, ftype), normalize(edc_value, ftype)
+    if a == b:
+        return True
+    if a is None or b is None:
+        return False
+    la, lb = _loose(a), _loose(b)
+    if la == lb:
+        return True
+    if ftype in ("choice", "multi") and la and lb and (la.startswith(lb) or lb.startswith(la)):
+        return True  # "Few: 3-10" vs "Few"
+    if ftype == "number":
+        try:
+            return float(a) == float(b)
+        except ValueError:
+            return False
+    return False
+
+
+@dataclass
+class Row:
+    sample: str
+    form: str
+    field: str
+    label: str
+    worksheet: str | None
+    edc: str | None
+    column: str | None
+    confidence: float
+    status: str  # MATCH | MISMATCH | REVIEW | NOT_IN_EDC | NO_RECORD
+    evidence: str
+
+
+TRANSFORMS = {
+    "lead_digit": lambda v: (re.search(r"\d", v) or [None])[0] if v else v,       # "[0] No particles" -> "0"
+    "date_part": lambda v: v.split(" ")[0] if v else v,                            # "17-May-2026 08:39" -> date
+    "time_part": lambda v: v.split(" ")[1] if v and " " in v else None,
+    "first_word_qty": lambda v: {"rare": "R", "few": "F", "moderate": "M", "abundant": "A", "very": "VA"}.get(
+        v.split()[0].lower(), v) if v else v,                                      # "Few (4-6)" -> "F"
+}
+
+
+def edc_value(rec: dict, m: dict):
+    """Value for one mapping entry: first non-empty column, then transform and value map."""
+    cols = m.get("columns") or ([m["column"]] if m.get("column") else [])
+    v = next((rec.get(c) for c in cols if rec.get(c) not in (None, "")), None)
+    if v is not None and m.get("transform"):
+        v = TRANSFORMS[m["transform"]](v)
+    if v is not None and m.get("value_map"):
+        v = m["value_map"].get(v, v)
+    return v
+
+
+def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_values=None) -> list[Row]:
+    mp = M.load(form_id)
+    if mp is None:
+        raise SystemExit(f"No column map for {form_id}. Run: python -m cwqc.review map <export> --form {form_id}")
+    if mock_values is not None:
+        e = X.Extraction(subject or "?", form_id,
+                         {k: X.FieldReading(v, 0.95, "mock") for k, v in mock_values.items()}, {}, "mock")
+    else:
+        e = X.extract(pdf, subject or Path(pdf).stem, form_id, client=client)
+    sid = subject or e.fields.get("specimen_id", X.FieldReading(None, 0)).value or Path(pdf).stem
+    rec = ex.records.get((E.norm_id(sid), mp["export_form"]))
+    maps = {m["field"]: m for m in mp["mappings"] if m.get("column") or m.get("columns")}
+    rows = []
+    for f in worksheet(form_id)["fields"]:
+        r = e.fields.get(f["name"]) or X.FieldReading(None, 0.0, "not read")
+        m = maps.get(f["name"])
+        col = None if m is None else (m.get("column") or " | ".join(m["columns"]))
+        if m is None:
+            status, edc = "NOT_IN_EDC", None
+        elif rec is None:
+            status, edc = "NO_RECORD", None
+        else:
+            edc = edc_value(rec, m)
+            if r.needs_review:
+                status = "REVIEW"
+            else:
+                status = "MATCH" if same(r.value, edc, f["type"]) else "MISMATCH"
+        rows.append(Row(str(sid), form_id, f["name"], f["label"], r.value, edc, col,
+                        round(r.confidence, 2), status, r.evidence))
+    return rows
+
+
+def score(rows):
+    compared = [r for r in rows if r.status in ("MATCH", "MISMATCH", "REVIEW")]
+    match = sum(r.status == "MATCH" for r in compared)
+    return {
+        "fields_read": len(rows),
+        "compared": len(compared),
+        "match": match,
+        "mismatch": sum(r.status == "MISMATCH" for r in compared),
+        "review": sum(r.status == "REVIEW" for r in compared),
+        "score": round(100 * match / len(compared), 1) if compared else None,
+    }
+
+
+def write_workbook(rows, out):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+
+    fills = {"MATCH": "E2EFDA", "MISMATCH": "F8CBAD", "REVIEW": "FFE699", "NOT_IN_EDC": "D9D9D9", "NO_RECORD": "D9D9D9"}
+    wb = Workbook()
+    s = wb.active
+    s.title = "Summary"
+    s.append(["Sample", "Worksheet", "Fields read", "Compared with EDC", "Match", "Mismatch", "Needs review", "Score %"])
+    groups = {}
+    for r in rows:
+        groups.setdefault((r.sample, r.form), []).append(r)
+    for (sid, form), rs in groups.items():
+        sc = score(rs)
+        s.append([sid, form, sc["fields_read"], sc["compared"], sc["match"], sc["mismatch"], sc["review"], sc["score"]])
+    total = score(rows)
+    s.append([])
+    s.append(["TOTAL", "", total["fields_read"], total["compared"], total["match"], total["mismatch"], total["review"], total["score"]])
+    for c in s[1]:
+        c.font = Font(bold=True)
+    d = wb.create_sheet("Review")
+    d.append(["Sample", "Worksheet", "Field", "Label", "Worksheet value", "EDC value", "EDC column",
+              "Confidence", "Status", "Evidence"])
+    order = {"MISMATCH": 0, "REVIEW": 1, "MATCH": 2, "NO_RECORD": 3, "NOT_IN_EDC": 4}
+    for r in sorted(rows, key=lambda r: (order[r.status], r.sample, r.form)):
+        d.append([r.sample, r.form, r.field, r.label, r.worksheet, r.edc, r.column, r.confidence, r.status, r.evidence])
+        d.cell(d.max_row, 9).fill = PatternFill("solid", fgColor=fills[r.status])
+    for c in d[1]:
+        c.font = Font(bold=True)
+    for col, w in zip("ABCDEFGHIJ", [10, 12, 28, 40, 20, 20, 24, 11, 12, 60]):
+        d.column_dimensions[col].width = w
+    d.freeze_panes = "A2"
+    wb.save(out)
+    return total
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    t = sub.add_parser("template", help="blank worksheet -> field list")
+    t.add_argument("blank")
+    t.add_argument("--form", required=True)
+    t.add_argument("--yes", action="store_true", help="save without asking")
+    m = sub.add_parser("map", help="export columns -> worksheet fields")
+    m.add_argument("export")
+    m.add_argument("--form", required=True)
+    m.add_argument("--sheet", help="export form/sheet name (default: ask)")
+    m.add_argument("--subject-column")
+    m.add_argument("--offline", action="store_true", help="name matching only, no API")
+    m.add_argument("--yes", action="store_true")
+    r = sub.add_parser("run", help="review filled worksheets against the export")
+    r.add_argument("export")
+    r.add_argument("worksheets", nargs="+", help="FORM=path.pdf")
+    r.add_argument("--subject-column")
+    r.add_argument("--out", default="review.xlsx")
+    a = ap.parse_args(argv)
+
+    def ask(q):
+        return a.yes or input(q + " [y/N] ").strip().lower() == "y"
+
+    if a.cmd == "template":
+        form, warnings = T.propose(a.blank)
+        print(T.summary(form))
+        for w in warnings:
+            print("WARNING:", w)
+        if ask(f"Save as form {a.form}?"):
+            print("saved", T.confirm(a.form, form))
+    elif a.cmd == "map":
+        ex = E.load(a.export, a.subject_column)
+        sheet = a.sheet
+        if not sheet:
+            print("Forms in export:", ", ".join(ex.forms()))
+            sheet = ex.forms()[0] if len(ex.forms()) == 1 else input("Which export form matches? ").strip()
+        maps = M.guess(a.form, sheet, ex) if a.offline else M.propose(a.form, sheet, ex)
+        n = sum(1 for x in maps if x["column"])
+        for x in maps:
+            print(f"  {x['field']:32s} <- {x['column'] or '-':30s} {x['confidence']:.2f} {x.get('reason', '')}")
+        print(f"{n} of {len(maps)} fields mapped")
+        if ask(f"Save mapping for {a.form}?"):
+            print("saved", M.save(a.form, sheet, maps, ex.subject_column.get(sheet)))
+    else:
+        ex = E.load(a.export, a.subject_column)
+        rows = []
+        for spec in a.worksheets:
+            form_id, pdf = spec.split("=", 1)
+            print(f"reviewing {pdf} as {form_id} ...", flush=True)
+            rows += review_one(pdf, form_id, ex)
+        total = write_workbook(rows, a.out)
+        print(f"\nScore {total['score']}%: {total['match']} of {total['compared']} compared fields match; "
+              f"{total['mismatch']} mismatches, {total['review']} need review. -> {a.out}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

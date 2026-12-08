@@ -29,7 +29,7 @@ from .schema import TOOL_NAME, build_tool, field_names
 
 MODEL = os.environ.get("CWQC_MODEL", "claude-sonnet-5-5")
 REVIEW_THRESHOLD = 0.8
-MAX_TOKENS = 8192
+MAX_TOKENS = 16000
 
 SYSTEM_PROMPT = """You transcribe handwritten clinical laboratory worksheets.
 
@@ -71,17 +71,21 @@ class Extraction:
         return {n: r.value for n, r in self.fields.items()}
 
 
-def page_png(pdf_path: str | Path, dpi: int = 150) -> bytes:
-    """Render the first page of a worksheet PDF to PNG bytes."""
+def page_pngs(pdf_path: str | Path, dpi: int = 150) -> list[bytes]:
+    """Render every page of a worksheet PDF to PNG bytes."""
     import pymupdf
 
     with pymupdf.open(pdf_path) as doc:
-        pix = doc[0].get_pixmap(dpi=dpi)
-        return pix.tobytes("png")
+        return [p.get_pixmap(dpi=dpi).tobytes("png") for p in doc]
 
 
-def build_request(png: bytes, ws_type: str) -> dict:
-    """Messages API parameters for one worksheet image."""
+def page_png(pdf_path: str | Path, dpi: int = 150) -> bytes:
+    return page_pngs(pdf_path, dpi)[0]
+
+
+def build_request(png, ws_type: str) -> dict:
+    """Messages API parameters for one worksheet (one PNG, or a list of page PNGs)."""
+    pngs = png if isinstance(png, list) else [png]
     tool = build_tool(ws_type)
     tool["cache_control"] = {"type": "ephemeral"}
     return {
@@ -94,18 +98,21 @@ def build_request(png: bytes, ws_type: str) -> dict:
             {
                 "role": "user",
                 "content": [
-                    {
-                        "type": "image",
-                        "source": {
-                            "type": "base64",
-                            "media_type": "image/png",
-                            "data": base64.standard_b64encode(png).decode(),
-                        },
-                    },
+                    *[
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": "image/png",
+                                "data": base64.standard_b64encode(p).decode(),
+                            },
+                        }
+                        for p in pngs
+                    ],
                     {
                         "type": "text",
-                        "text": f"Worksheet type: {ws_type}. Record every field by calling the "
-                        f"{TOOL_NAME} tool once. Do not answer in plain text.",
+                        "text": f"Worksheet type: {ws_type} ({len(pngs)} page(s), in order). Record every "
+                        f"field by calling the {TOOL_NAME} tool once. Do not answer in plain text.",
                     },
                 ],
             }
@@ -162,7 +169,7 @@ def extract(pdf_path: str | Path, specimen_id: str, ws_type: str, client=None) -
         import anthropic
 
         client = anthropic.Anthropic()
-    params = build_request(page_png(pdf_path), ws_type)
+    params = build_request(page_pngs(pdf_path), ws_type)
     msg = client.messages.create(**params)
     try:
         return parse_response(msg, specimen_id, ws_type)
@@ -196,7 +203,7 @@ def submit_batch(items: list[tuple[str, str, Path]], client=None) -> str:
 
         client = anthropic.Anthropic()
     requests = [
-        {"custom_id": f"{sid}__{ws}", "params": build_request(page_png(p), ws)}
+        {"custom_id": f"{sid}__{ws}", "params": build_request(page_pngs(p), ws)}
         for sid, ws, p in items
     ]
     batch = client.messages.batches.create(requests=requests)
