@@ -50,7 +50,7 @@ No key? The susceptibility module ships with the Claude responses from a recorde
 
 ## Results
 
-> **Pending:** run `python evals/run_eval.py` and paste `evals/results.md` here.
+> **Pending:** the live gram stain and assay run evaluation (`python evals/run_eval.py`) hasn't been run yet. For a recorded run with real Claude output, see [the susceptibility results](#results-recorded-claude-run).
 
 | Metric | Value |
 |---|---|
@@ -114,6 +114,22 @@ See [docs/architecture.md](docs/architecture.md) for the full design.
   - Further checks: replicate outliers, QC strain ranges, and an EDC comparison that names the error type (missing, extra, Do Not Send or unapproved result reported, dropped "<="/">", one dilution off, drug swap).
 - **Recorded responses:** every Claude response is saved in `data/susceptibility/claude_responses/`, keyed by image, model, prompt version and effort. `--replay` reads only those files, so anyone can rerun the pipeline on real model output without a key. An API run reuses them and calls Claude only for images it hasn't seen.
 - **Answer key:** every cell has an expected action (extract, exclude, review or superseded). `--grade` scores a run against it. Offline (`--mock`), the rules handle all 748 cells correctly and find all 18 planted EDC errors; that is a test of the rules, not of reading accuracy.
+
+### Results: recorded Claude run
+
+Claude Opus 5.5 read both runs (42 images: 32 worksheet pages, 10 purity photos). The responses are saved in the repo, so these numbers can be reproduced without a key using the `--replay` command below.
+
+| Metric | Result |
+|---|---|
+| Cells handled correctly (extract, exclude, review or superseded) | 736 of 748 (98.4%) |
+| Expected results extracted | 548 of 550 (99.6%) |
+| Wrong values reported | **0** |
+| Excluded and superseded cells handled correctly | 173 of 173 |
+| Planted EDC discrepancies found and correctly classified | 18 of 18, with 0 false alarms |
+| Mixed purity plates found | 2 of 2, with 0 pure plates called mixed |
+| Ambiguous cells sent to review | 14 of 25 |
+
+**Where it falls short:** 11 of the 12 misses come from one panel, a status tick placed between Approved and Repeat. Claude read it as Approved, so that replicate's 11 results were reported instead of held for review. The values themselves matched the sheet, but a person should have confirmed the status first. The 12th miss went the safe way: a clean, initialled correction that Claude sent to review anyway. Catching a straddled status tick is the next thing to fix.
 
 ```bash
 cwqc-ast "data/susceptibility/raw/Run #901" "data/susceptibility/raw/Run #902" --replay --grade data/susceptibility/answer_key  # recorded Claude run, no key
