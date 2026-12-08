@@ -216,7 +216,7 @@ def draw_form(path: Path, ws_type: str, values: dict, hints: dict, rng: random.R
     ws = worksheet(ws_type)
     font, size = _font(rng)
     c = canvas.Canvas(str(path), pagesize=letter)
-    c.setTitle(f"{ws['title']} - {values['specimen_id']} (synthetic)")
+    c.setTitle(f"{ws['title']} - {values.get('specimen_id') or 'blank'} (synthetic)")
 
     # printed header
     c.setFillColor(black)
@@ -300,6 +300,39 @@ def draw_form(path: Path, ws_type: str, values: dict, hints: dict, rng: random.R
     c.save()
 
 
+# ----------------------------------------------------------------- wide export
+
+def _edc_style(field: dict, value):
+    """Format a value the way an EDC export usually prints it (dates as DD-Mon-YYYY etc.)."""
+    if value in (None, ""):
+        return ""
+    if field["type"] == "date":
+        from datetime import date
+        try:
+            return date.fromisoformat(value).strftime("%d-%b-%Y")
+        except ValueError:
+            return value
+    if field["type"] == "checkbox":
+        return "Yes" if value == "checked" else "No"
+    return value
+
+
+def write_wide_exports(out: Path, edc_rows: list[dict]):
+    """One row per specimen, one column per field label: what a typical EDC listing looks like."""
+    for ws_type in ("gram_stain", "assay_run"):
+        ws = worksheet(ws_type)
+        fields = [f for f in ws["fields"] if f["type"] != "initials" and f["name"] != "specimen_id"]
+        by_sid: dict[str, dict] = {}
+        for r in edc_rows:
+            if r["form"] == ws["edc_form"]:
+                by_sid.setdefault(r["specimen_id"], {})[r["field"]] = r["value"]
+        with open(out / f"edc_listing_{ws_type}.csv", "w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            w.writerow(["Subject ID", "Form"] + [f["label"].split(" (")[0] for f in fields])
+            for sid, vals in by_sid.items():
+                w.writerow([sid, ws["edc_form"]] + [_edc_style(f, vals.get(f["name"])) for f in fields])
+
+
 # ----------------------------------------------------------------- main
 
 def main(argv=None):
@@ -326,6 +359,13 @@ def main(argv=None):
                 edc_rows.append({"specimen_id": sid, "form": edc_form, "field": name,
                                  "value": "" if val is None else val})
         print(f"{sid}: {spec['note']}")
+
+    # blank forms: the input for "read the fields from the blank worksheet"
+    (args.out / "blank").mkdir(exist_ok=True)
+    for ws_type in ("gram_stain", "assay_run"):
+        draw_form(args.out / "blank" / f"{ws_type}.pdf", ws_type, {}, {}, rng)
+
+    write_wide_exports(args.out, edc_rows)
 
     with open(args.out / "edc_export.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=["specimen_id", "form", "field", "value"])
