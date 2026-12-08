@@ -1,0 +1,133 @@
+"""Offline tests for the generic reviewer (no API key). A fake client stands in for Claude."""
+import csv
+import shutil
+import sys
+from pathlib import Path
+from types import SimpleNamespace as N
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from cwqc import export as E, mapping as M, review as R, schema as S, template as T  # noqa: E402
+
+PDF = ROOT / "data" / "synthetic" / "blank" / "gram_stain.pdf"  # any PDF works as a stand-in image
+
+
+@pytest.fixture(autouse=True)
+def tmp_library(tmp_path, monkeypatch):
+    lib = tmp_path / "library"
+    monkeypatch.setattr(S, "LIBRARY", lib)
+    monkeypatch.setattr(M, "MAPS", lib / "maps")
+    S.load_schema.cache_clear()
+    yield lib
+    S.load_schema.cache_clear()
+
+
+class Fake:
+    def __init__(self, tool, payload):
+        self.tool, self.payload, self.messages = tool, payload, self
+
+    def create(self, **kw):
+        return N(content=[N(type="tool_use", name=self.tool, input=self.payload)], usage=None)
+
+
+PROPOSAL = {"title": "Demo Worksheet", "fields": [
+    {"name": "Specimen ID", "label": "Specimen No.", "type": "text", "page": 1},
+    {"name": "start_date", "label": "Start date", "type": "date", "page": 1},
+    {"name": "reader", "label": "Reader initials", "type": "initials", "page": 1},
+    {"name": "growth", "label": "Growth on plates", "type": "choice", "options": ["Yes", "No"], "mark": "check", "page": 1},
+    {"name": "growth", "label": "duplicate", "type": "checkbox", "page": 1},
+    {"name": "count", "label": "Colony count", "type": "weird", "page": 9},
+    {"name": "lonely", "label": "One option only", "type": "choice", "options": ["A"], "page": 1},
+]}
+
+
+def make_form():
+    form, warnings = T.propose(PDF, client=Fake(T.TOOL, PROPOSAL))
+    T.confirm("DEMO", form)
+    return form, warnings
+
+
+def test_template_cleans_and_saves(tmp_library):
+    form, warnings = make_form()
+    names = [f["name"] for f in form["fields"]]
+    assert names == ["specimen_id", "start_date", "reader", "growth", "growth_2", "count", "lonely"]
+    types = {f["name"]: f["type"] for f in form["fields"]}
+    assert types["count"] == "text" and types["lonely"] == "text"
+    assert form["fields"][5]["page"] == 1  # out-of-range page fixed
+    assert any("duplicate" in w for w in warnings)
+    assert "DEMO" in S.load_schema()
+    assert (tmp_library / "DEMO.json").exists()
+
+
+def write_wide_xlsx(path):
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Micro"
+    ws.append(["Subject ID", "Start Date", "Reader Initials", "Growth on Plates", "Colony Count", "Site"])
+    ws.append(["DEMO-0001", "17MAY2026", "km", "Y", "109", "X"])
+    ws.append(["DEMO-0002", "24MAY2026", "KM", "N", ">200", "X"])
+    wb.save(path)
+
+
+def test_export_wide_and_long(tmp_path):
+    x = tmp_path / "e.xlsx"
+    write_wide_xlsx(x)
+    ex = E.load(x)
+    assert ex.forms() == ["Micro"] and ex.subjects() == ["demo0001", "demo0002"]
+    assert ex.records[("demo0001", "Micro")]["Colony Count"] == "109"
+    c = tmp_path / "long.csv"
+    with open(c, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["Subject", "Form", "Item", "Value"])
+        w.writerow(["DEMO-0001", "Micro", "COUNT", "12"])
+    ex2 = E.load(c)
+    assert ex2.records[("demo0001", "Micro")] == {"COUNT": "12"}
+
+
+def test_offline_mapping_and_review(tmp_path):
+    make_form()
+    x = tmp_path / "e.xlsx"
+    write_wide_xlsx(x)
+    ex = E.load(x)
+    maps = M.guess("DEMO", "Micro", ex)
+    got = {m["field"]: m["column"] for m in maps}
+    assert got["start_date"] == "Start Date" and got["reader"] == "Reader Initials"
+    assert got["growth"] == "Growth on Plates"
+    M.save("DEMO", "Micro", maps, ex.subject_column["Micro"])
+    vals = {"specimen_id": "DEMO-0001", "start_date": "2026-05-17", "reader": "KM", "growth": "Yes", "count": "190"}
+    rows = R.review_one(PDF, "DEMO", ex, subject="DEMO-0001", mock_values=vals)
+    st = {r.field: r.status for r in rows}
+    assert st["start_date"] == "MATCH" and st["reader"] == "MATCH" and st["growth"] == "MATCH"
+    sc = R.score(rows)
+    assert sc["compared"] >= 3
+    out = R.write_workbook(rows, tmp_path / "review.xlsx")
+    assert (tmp_path / "review.xlsx").exists() and out["score"] is not None
+
+
+def test_model_mapping_is_cleaned(tmp_path):
+    make_form()
+    x = tmp_path / "e.xlsx"
+    write_wide_xlsx(x)
+    ex = E.load(x)
+    payload = {"mappings": [
+        {"field": "count", "column": "Colony Count", "confidence": 0.9},
+        {"field": "reader", "column": "Colony Count", "confidence": 0.3},   # duplicate column, weaker
+        {"field": "growth", "column": "No Such Column", "confidence": 0.9},  # unknown column
+        {"field": "bogus", "column": "Site", "confidence": 0.9},             # unknown field
+    ]}
+    maps = M.propose("DEMO", "Micro", ex, client=Fake(M.TOOL, payload))
+    got = {m["field"]: m["column"] for m in maps}
+    assert got["count"] == "Colony Count" and got["reader"] is None and got["growth"] is None
+
+
+@pytest.mark.parametrize("a,b,t,ok", [
+    ("checked", "1", "checkbox", True), ("unchecked", "Y", "checkbox", False),
+    ("Few: 3-10", "Few", "choice", True), ("2026-05-17", "17MAY2026", "date", True),
+    ("109", ">200", "number", False), ("14:30", "2:30 pm", "time", True),
+])
+def test_same(a, b, t, ok):
+    assert R.same(a, b, t) is ok

@@ -41,7 +41,8 @@ class FakeClient:
 
     def create(self, **params):
         self.calls.append(params)
-        ws = params["messages"][0]["content"][1]["text"].split(":")[1].split(".")[0].strip()
+        text = next(b["text"] for b in params["messages"][0]["content"] if b["type"] == "text")
+        ws = text.split(":")[1].split(".")[0].split(" (")[0].strip()
         fields = self.gt["forms"][ws]["fields"]
         data = {n: {"value": v, "confidence": 0.95, "evidence": "fake"} for n, v in fields.items()}
         if self.low in data:
