@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Worksheet Reviewer</title>
-<meta name="claude:search" content="A three-step tool that checks handwritten paper worksheets against a data export. Upload a blank worksheet so its fields are defined, upload a CSV or Excel export and match its columns, then upload filled worksheets to get a field-by-field review with a match score, missing entries, and side-by-side views of the worksheet area and the export rows for each issue. Similar to source data verification in clinical research, laid out like a clean audit sheet.">
+<meta name="claude:search" content="A four-step tool that checks handwritten paper worksheets against a data export and against each other. Define one or more worksheet types from blank forms, match each to a CSV or Excel export, link entries that must agree (same value, time order, allowed pairs), then upload filled worksheets to get a field-by-field review with a match score, missing entries, failed cross-checks, and side-by-side views of the worksheet areas and export rows for each issue. Similar to source data verification in clinical research, laid out like a clean audit sheet.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,500;7..72,650&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -33,6 +33,7 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px 10px
 </head>
 <body>
 
+
 <style>
 .top{padding:clamp(28px,4vw,56px) 0 20px;border-bottom:2px solid var(--ink)}
 .top h1{font-size:clamp(32px,5vw,48px)}
@@ -44,14 +45,17 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px 10px
 </style>
 <header class="wrap top">
   <h1>Worksheet reviewer</h1>
-  <p>Check handwritten worksheets against your data export, field by field. Show it the blank form once, match its fields to your export, then drop in filled worksheets: every disagreement and every blank entry is listed, and each one opens beside the worksheet area and the export rows it came from.</p>
-  <div class="row"><button id="demo">Load the demo files</button><span class="note">Made-up Gram stain worksheets and a made-up export.</span></div>
+  <p>Check handwritten worksheets against your data export, field by field, and against each other. Show it each blank form once, match its fields to your export, link entries that must agree, then drop in filled worksheets: every disagreement, blank entry and failed cross-check is listed, and each one opens beside the worksheet areas and export rows it came from.</p>
+  <div class="row"><button id="demo">Load the demo files</button><span class="note">Two made-up worksheet types (Gram stain, assay run) for three made-up specimens, with made-up exports.</span></div>
   <div id="conn" role="status"><strong id="connHead">Connecting to Claude…</strong><div class="small muted" id="connText"></div>
     <div class="row" id="keyRow" hidden><input id="key" type="password" autocomplete="off" placeholder="Anthropic API key (sk-ant-…)" aria-label="Anthropic API key"><button id="useKey">Use this key</button></div></div>
   <p class="note">Files stay on this device. Worksheet pages go to Claude to be read; nothing is stored by this page. Check your organisation's rules before uploading identifiable data.</p>
 </header>
 
 <style>
+.formbar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:12px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.formbar .lbl{font-size:14px;color:var(--mute);margin-right:4px}
+.formbar button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .step{display:grid;grid-template-columns:72px minmax(0,1fr);gap:0 20px;padding:32px 0;border-bottom:1px solid var(--line)}
 .num{font-family:Literata,serif;font-size:44px;line-height:1;color:var(--blue)}
 .step h2{font-size:26px;margin-bottom:6px}
@@ -60,27 +64,35 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px 10px
 .thumbs{display:flex;gap:10px;flex-wrap:wrap}.thumbs img{height:120px;border:1px solid var(--line);border-radius:4px;background:#fff}
 .acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
 .msg{font-size:15px;color:var(--mute)}.msg.err{color:var(--red)}
-.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:12px 0}.grid3 label{font-size:14px;color:var(--mute)}
-.ft td input,.ft td select{min-height:40px}.ft .x{min-height:40px;padding:0 12px}.ft input[type=radio],.ft input[type=checkbox]{width:22px;min-height:22px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:12px 0}.grid3 label,.lab{font-size:14px;color:var(--mute)}
+.ft td input,.ft td select,.ck td select,.ck td input{min-height:40px}.x{min-height:40px;padding:0 12px}.ft input[type=radio],.ft input[type=checkbox]{width:22px;min-height:22px}
+.cklist{display:grid;gap:12px;margin-top:14px}
+.ck{border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:grid;gap:8px}
+.ck .top2{display:flex;gap:8px;align-items:center}.ck .rule{display:grid;grid-template-columns:minmax(0,1fr) 190px minmax(0,1fr);gap:8px}
+.ck textarea{font-size:15px;min-height:72px}.ck select,.ck input{min-height:40px}
+@media(max-width:700px){.ck .rule{grid-template-columns:1fr}}
 details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--blue)}
 @media(max-width:600px){.step{grid-template-columns:1fr}.num{font-size:32px;margin-bottom:6px}}
 </style>
 <main class="wrap">
+<div class="formbar" role="toolbar" aria-label="Worksheet types"><span class="lbl">Worksheet types</span><span id="formTabs" style="display:contents"></span><button id="addForm">Add a worksheet type</button></div>
+
 <section class="step" id="s1">
   <div class="num">1</div>
   <div>
     <h2>Blank worksheet</h2>
-    <p class="muted">PDF or photos of an empty form. The printed text is read first (from the PDF, or by OCR on this device), then every entry is defined: label, type, printed options, whether it may be left blank, and where it sits on the page. Correct anything that is wrong.</p>
+    <p class="muted">PDF or photos of the empty form for the worksheet type selected above. The printed text is read first (from the PDF, or by OCR on this device), then every entry is defined: label, type, printed options, whether it may be left blank, and where it sits on the page. Correct anything that is wrong.</p>
+    <div class="acts"><label class="lab" for="formName">Name of this worksheet type</label><input id="formName" style="max-width:320px"><button class="x" id="delForm">Remove this type</button></div>
     <label class="drop" id="d1"><input type="file" id="f1" accept="application/pdf,image/png,image/jpeg,image/webp" multiple><span class="small muted">or drop it here</span></label>
     <div class="thumbs" id="t1"></div>
     <div class="acts"><button id="readFields" disabled>Define the fields again</button><span class="msg" id="m1"></span></div>
     <div class="scroll"><table class="ft stack" id="fields" hidden><thead><tr><th>ID</th><th>Required</th><th>Label</th><th>Name</th><th>Type</th><th>Options</th><th></th></tr></thead><tbody></tbody></table></div>
-    <div class="acts" id="fieldActs" hidden><button id="addField">Add a field</button>
-      <input id="tplName" placeholder="Template name" style="max-width:220px" aria-label="Template name"><button id="saveTpl">Save template</button></div>
-    <details><summary>Saved templates and template text</summary>
-      <div class="acts"><select id="tplList" style="max-width:260px" aria-label="Saved templates"><option value="">Choose a saved template</option></select><button id="loadTpl">Load</button><button id="delTpl">Delete</button></div>
-      <textarea id="tplText" rows="5" placeholder="Paste a template here, or press Copy to copy the current one" aria-label="Template text"></textarea>
-      <div class="acts"><button id="copyTpl">Copy</button><button id="useTpl">Use pasted template</button></div>
+    <div class="acts" id="fieldActs" hidden><button id="addField">Add a field</button></div>
+    <details><summary>Saved setups (worksheet types and cross-checks)</summary>
+      <div class="acts"><input id="tplName" placeholder="Setup name" style="max-width:220px" aria-label="Setup name"><button id="saveTpl">Save</button>
+        <select id="tplList" style="max-width:260px" aria-label="Saved setups"><option value="">Choose a saved setup</option></select><button id="loadTpl">Load</button><button id="delTpl">Delete</button></div>
+      <textarea id="tplText" rows="5" placeholder="Paste a setup here, or press Copy to copy the current one" aria-label="Setup text"></textarea>
+      <div class="acts"><button id="copyTpl">Copy</button><button id="useTpl">Use pasted setup</button></div>
     </details>
   </div>
 </section>
@@ -89,7 +101,7 @@ details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;alig
   <div class="num">2</div>
   <div>
     <h2>Data export</h2>
-    <p class="muted">CSV or Excel from your EDC or database. Wide (one row per subject) and long (one row per value) layouts both work. Columns are matched to the fields as soon as both are loaded; change any match that is wrong.</p>
+    <p class="muted">CSV or Excel from your EDC or database, for the worksheet type selected above. Wide (one row per subject) and long (one row per value) layouts both work; one workbook can serve several types through its sheets or its form column. Columns are matched to the fields as soon as both are loaded; change any match that is wrong.</p>
     <label class="drop" id="d2"><input type="file" id="f2" accept=".csv,.xlsx,.xls,text/csv"><span class="small muted">or drop it here</span></label>
     <div class="grid3" id="expOpts" hidden>
       <div><label for="sheet">Sheet</label><select id="sheet"></select></div>
@@ -98,7 +110,7 @@ details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;alig
       <div class="lg"><label for="fieldCol">Field name column</label><select id="fieldCol"></select></div>
       <div class="lg"><label for="valueCol">Value column</label><select id="valueCol"></select></div>
       <div class="lg"><label for="formCol">Form column (optional)</label><select id="formCol"></select></div>
-      <div class="lg"><label for="formVal">Only this form</label><select id="formVal"></select></div>
+      <div class="lg" id="formValBox"><label for="formVal">Only this form</label><select id="formVal"></select></div>
     </div>
     <div class="acts"><button id="matchCols" disabled>Match the columns again</button><span class="msg" id="m2"></span></div>
     <div class="scroll"><table class="stack" id="map" hidden><thead><tr><th>Worksheet field</th><th>Export column</th><th>Example</th></tr></thead><tbody></tbody></table></div>
@@ -108,11 +120,22 @@ details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;alig
 <section class="step" id="s3">
   <div class="num">3</div>
   <div>
+    <h2>Cross-checks</h2>
+    <p class="muted">Entries that must agree, on one worksheet or across worksheet types for the same subject: the same value (workflow type on every form), an order (prep start before plating), or a table of allowed pairs (Gram stain quantity against culture plate quantity; "if no organisms seen, morphology is N/A"). They are suggested when fields are defined; edit, add or remove them.</p>
+    <div id="checks" class="cklist"></div>
+    <div class="acts"><button id="addCheck" disabled>Add a cross-check</button><button id="suggest" disabled>Suggest cross-checks</button><span class="msg" id="mC"></span></div>
+    <p class="note">Allowed pairs: one line per A value, e.g. <code>Rare =&gt; 1+, 2+</code>. Use <code>*</code> for any value, <code>(blank)</code> for nothing written, <code>(filled)</code> for anything written. A values with no line are not checked.</p>
+  </div>
+</section>
+
+<section class="step" id="s4">
+  <div class="num">4</div>
+  <div>
     <h2>Filled worksheets</h2>
-    <p class="muted">One file per worksheet: a PDF, or a photo for a one-page form. The subject ID is read from the page; if it can't be, the file name is used.</p>
+    <p class="muted">One file per worksheet: a PDF, or a photo for a one-page form. Each file is given a worksheet type (from its name, or by Claude); change it if wrong. The subject ID is read from the page; if it can't be, the file name is used.</p>
     <label class="drop" id="d3"><input type="file" id="f3" accept="application/pdf,image/png,image/jpeg,image/webp" multiple><span class="small muted">or drop them here</span></label>
-    <div class="acts"><button class="go" id="review" disabled>Review worksheets</button><button id="stop" hidden>Stop</button><span class="msg" id="m3"></span></div>
-    <ul class="small" id="queue"></ul>
+    <div class="scroll"><table class="stack small" id="queue" hidden><thead><tr><th>File</th><th>Worksheet type</th><th>Status</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div class="acts"><button class="go" id="review" disabled>Review worksheets</button><button id="stop" hidden>Stop</button><button id="clearFilled">Clear the list</button><span class="msg" id="m3"></span></div>
   </div>
 </section>
 </main>
@@ -123,11 +146,11 @@ details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;alig
 .score{font-family:Literata,serif;font-size:clamp(64px,12vw,120px);line-height:.9;color:var(--blue)}
 .counts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .pill{border-radius:99px;padding:4px 12px;font-size:14px;white-space:nowrap;display:inline-block}
-.MATCH{background:var(--ok);color:var(--blue)}.MISMATCH{background:var(--bad);color:var(--red)}.REVIEW{background:var(--rev);color:var(--ochre)}.MISSING{background:var(--mis);color:var(--rust)}
-.NOT_IN_EXPORT,.NO_RECORD,.BLANK{background:var(--bg);color:var(--mute);border:1px solid var(--line)}
+.MATCH,.PASS{background:var(--ok);color:var(--blue)}.MISMATCH,.FAIL{background:var(--bad);color:var(--red)}.REVIEW{background:var(--rev);color:var(--ochre)}.MISSING{background:var(--mis);color:var(--rust)}
+.NOT_IN_EXPORT,.NO_RECORD,.BLANK,.UNCHECKED{background:var(--bg);color:var(--mute);border:1px solid var(--line)}
 .res h2{font-size:24px;margin:32px 0 10px}
 .tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-#detail td:nth-child(3),#detail td:nth-child(4){font-weight:600}#detail .show{min-height:36px;padding:0 12px}
+#detail td:nth-child(3),#detail td:nth-child(4),#crossRes td:nth-child(3),#crossRes td:nth-child(4){font-weight:600}.show{min-height:36px;padding:0 12px}
 .num-r{text-align:right;font-variant-numeric:tabular-nums}
 @media(max-width:600px){.head{grid-template-columns:1fr}}
 </style>
@@ -137,11 +160,13 @@ details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;alig
       <div><h2 style="margin:0;font-size:clamp(24px,3vw,32px)" id="scoreLine"></h2><p class="muted" id="missLine" style="margin:6px 0 0"></p><div class="counts" id="counts"></div></div></div>
     <div class="acts" style="margin-top:20px"><button id="dlCsv">Download CSV</button><button id="dlXlsx">Download Excel</button><button id="copySum">Copy summary</button><span class="msg" id="m4"></span></div>
     <h2>By worksheet</h2>
-    <div class="scroll"><table class="stack" id="perWs"><thead><tr><th>Worksheet</th><th>Subject</th><th class="num-r">Compared</th><th class="num-r">Match</th><th class="num-r">Mismatch</th><th class="num-r">Review</th><th class="num-r">Missing</th><th class="num-r">Agreement</th></tr></thead><tbody></tbody></table></div>
+    <div class="scroll"><table class="stack" id="perWs"><thead><tr><th>Worksheet</th><th>Type</th><th>Subject</th><th class="num-r">Compared</th><th class="num-r">Match</th><th class="num-r">Mismatch</th><th class="num-r">Review</th><th class="num-r">Missing</th><th class="num-r">Agreement</th></tr></thead><tbody></tbody></table></div>
+    <div id="crossBox" hidden><h2>Cross-checks</h2>
+    <div class="scroll"><table class="stack" id="crossRes"><thead><tr><th>Subject</th><th>Check</th><th>Entry A</th><th>Entry B</th><th>Result</th><th>Why</th><th></th></tr></thead><tbody></tbody></table></div></div>
     <h2>Every field</h2>
     <div class="tabs" id="tabs"><button data-f="problems" aria-pressed="true">Issues</button><button data-f="compared" aria-pressed="false">All compared</button><button data-f="all" aria-pressed="false">Everything</button></div>
     <div class="scroll"><table class="stack" id="detail"><thead><tr><th>Worksheet</th><th>Field</th><th>On the worksheet</th><th>In the export</th><th>Status</th><th class="num-r">Sure</th><th>Reading note</th><th></th></tr></thead><tbody></tbody></table></div>
-    <p class="note">Agreement = fields that agree ÷ fields compared with the export; a blank entry the export has counts as compared and not agreeing. Missing = a required entry left blank on the worksheet, whether or not the export has the field. Review = the reading is less than 80% sure; look at the page.</p>
+    <p class="note">Agreement = fields that agree ÷ fields compared with the export; a blank entry the export has counts as compared and not agreeing. Missing = a required entry left blank on the worksheet, whether or not the export has the field. Review = the reading is less than 80% sure; look at the page. Cross-checks are judged on the worksheet readings.</p>
   </div>
 </section>
 
@@ -150,20 +175,21 @@ details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;alig
 .vbox{background:var(--bg);border-radius:12px;max-width:1100px;width:100%;max-height:calc(100vh - 32px);overflow:auto;padding:20px}
 .vhead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 .vhead h3{font-size:22px}
-.vgrid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:20px;margin-top:14px}
+.vgrid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:20px;margin-top:14px}.vgrid.two{grid-template-columns:1fr 1fr}
 .vgrid h4{margin:0 0 8px;font-size:14px;color:var(--mute);font-weight:600}
-#crop{width:100%;border:1px solid var(--line);border-radius:6px;background:#fff;display:block}
+canvas.crop{width:100%;border:1px solid var(--line);border-radius:6px;background:#fff;display:block}
 .ex td.hit,.ex th.hit{background:var(--rev);font-weight:600}
 .facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:12px 0 0;font-size:15px}.facts dt{color:var(--mute)}.facts dd{margin:0}
-@media(max-width:760px){.vgrid{grid-template-columns:1fr}}
+@media(max-width:760px){.vgrid,.vgrid.two{grid-template-columns:1fr}}
 </style>
 <div id="viewer" hidden role="dialog" aria-modal="true" aria-labelledby="vTitle">
   <div class="vbox">
     <div class="vhead"><h3 id="vTitle"></h3><div class="acts" style="margin:0"><button id="vPrev">Previous</button><button id="vNext">Next</button><button id="vClose">Close</button></div></div>
     <dl class="facts" id="vFacts"></dl>
-    <div class="vgrid">
-      <div><h4 id="vWsHead">Worksheet</h4><canvas id="crop" width="10" height="10" aria-label="Worksheet area for this field"></canvas><p class="small muted" id="vWsNote"></p></div>
-      <div><h4 id="vExHead">Export</h4><div class="scroll"><table class="ex small" id="vEx"></table></div><p class="small muted" id="vExNote"></p></div>
+    <div class="vgrid" id="vGrid">
+      <div><h4 id="vWsHead">Worksheet</h4><canvas class="crop" id="crop" width="10" height="10" aria-label="Worksheet area for this entry"></canvas><p class="small muted" id="vWsNote"></p></div>
+      <div><h4 id="vExHead">Export</h4><div class="scroll" id="vExBox"><table class="ex small" id="vEx"></table></div>
+        <canvas class="crop" id="crop2" width="10" height="10" aria-label="Worksheet area for the linked entry" hidden></canvas><p class="small muted" id="vExNote"></p></div>
     </div>
   </div>
 </div>
@@ -176,8 +202,10 @@ details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;alig
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const TYPES=['text','date','time','number','choice','checkbox','initials'];
-const S={blank:[],text:null,fields:[],subject:null,book:null,sheet:'',rows:[],cols:[],records:new Map(),columns:[],map:{},filled:[],out:[]};
+const TYPES=['text','date','time','number','choice','checkbox','initials'],RELS={same:'is the same as',before:'is on or before',map:'is allowed with'};
+let uidN=0;const newForm=name=>({uid:'w'+(++uidN),name,blank:[],text:null,fields:[],subject:null,map:{},exp:null,rows:[],cols:[],records:new Map(),columns:[]});
+const S={forms:[newForm('Worksheet 1')],cur:0,checks:[],filled:[],out:[],cross:[]};
+const F=()=>S.forms[S.cur],byUid=u=>S.forms.find(f=>f.uid===u);
 const MODEL='claude-sonnet-5-5',QUICK='claude-haiku-5-5';
 let sample=null,downloads=null,ctl=null,mode=null,apiKey='';
 if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -186,6 +214,8 @@ const ERR={not_granted:'Claude was not allowed for this page.',rate_limited:'Too
 const why=e=>ERR[e?.code]||(e?.message?String(e.message):'Something went wrong; try again.');
 const normId=s=>String(s??'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const snake=s=>String(s||'field').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'field';
+const words=s=>new Set(String(s).toLowerCase().replace(/[_\-()/.,:]/g,' ').split(/\s+/).filter(w=>w.length>1&&!/^(the|of|by|a|in|to|worksheet|form|sheet)$/.test(w)));
+const overlap=(a,b)=>{const A=words(a),B=words(b);let n=0;for(const w of A)if(B.has(w))n++;return n/Math.max(1,new Set([...A,...B]).size)};
 
 // ---------- Claude: three ways in. In a Claude artifact the viewer's own account; served by `cwqc-web`
 // the local server (key from .env, never in the browser); anywhere else the person's own API key.
@@ -219,7 +249,7 @@ async function toImages(file,max=10){
     return out}
   return [file]}
 function drop(zone,input,fn){const z=$(zone);z.addEventListener('dragover',e=>{e.preventDefault();z.classList.add('over')});z.addEventListener('dragleave',()=>z.classList.remove('over'));
-  z.addEventListener('drop',e=>{e.preventDefault();z.classList.remove('over');fn([...e.dataTransfer.files])});$(input).addEventListener('change',e=>fn([...e.target.files]))}
+  z.addEventListener('drop',e=>{e.preventDefault();z.classList.remove('over');fn([...e.dataTransfer.files])});$(input).addEventListener('change',e=>{fn([...e.target.files]);e.target.value=''})}
 async function limit(){if(mode!=='artifact')return 20;const l=await sample?.limits?.().catch(()=>null);return l?.images?.maxCount||20}
 
 // ---------- printed text: the PDF's own text layer, else OCR on this device (tesseract.js)
@@ -232,13 +262,13 @@ async function seedModel(){const r=await fetch('ocr/eng-traineddata-gz.b64.txt')
     q.onerror=()=>no(q.error);q.onsuccess=()=>{const db=q.result,t=db.transaction('keyval','readwrite');t.objectStore('keyval').put(u,'./eng.traineddata');
       t.oncomplete=()=>{db.close();ok()};t.onerror=()=>no(t.error)}})}
 const loadScript=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('OCR did not load.'));document.head.append(s)});
-async function ocr(){if(ocrWorker)return ocrWorker;
-  let local=!!window.Tesseract;
+let ocrStart=null;
+function ocr(){return ocrStart??=(async()=>{let local=!!window.Tesseract;
   if(local){try{await seedModel()}catch{local=false}}
-  if(!local&&mode!=='artifact'){if(!window.Tesseract)await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js');ocrWorker=await Tesseract.createWorker('eng',1);return ocrWorker}
+  if(!local&&mode!=='artifact'){if(!window.Tesseract)await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js');return Tesseract.createWorker('eng',1)}
   if(!local)throw new Error('OCR did not load.');
   const base=new URL('ocr/',location.href).href;
-  ocrWorker=await Tesseract.createWorker('eng',1,{workerPath:base+'worker.min.js',corePath:base,langPath:base.replace(/\/$/,''),gzip:false,workerBlobURL:false});return ocrWorker}
+  return Tesseract.createWorker('eng',1,{workerPath:base+'worker.min.js',corePath:base,langPath:base.replace(/\/$/,''),gzip:false,workerBlobURL:false})})().catch(e=>{ocrStart=null;throw e})}
 async function pdfText(file){if(!window.pdfjsLib||!/pdf/i.test(file.type+file.name))return[];
   const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise,out=[];
   for(let p=1;p<=Math.min(pdf.numPages,10);p++){const pg=await pdf.getPage(p),vp=pg.getViewport({scale:1}),tc=await pg.getTextContent();
@@ -247,118 +277,185 @@ async function ocrPages(blobs,onPage){const w=await ocr(),out=[];
   for(let i=0;i<blobs.length;i++){onPage?.(i+1);const bm=await createImageBitmap(blobs[i]);const {data}=await w.recognize(blobs[i],{},{blocks:true});
     for(const b of data.blocks||[])for(const par of b.paragraphs||[])for(const l of par.lines||[]){const t=(l.text||'').trim();if(t&&l.confidence>30)
       out.push({p:i+1,x:Math.round(100*l.bbox.x0/bm.width),y:Math.round(100*l.bbox.y0/bm.height),t})}}return out}
-async function printed(files,blobs){let lines=[];for(const f of files)lines.push(...await pdfText(f).catch(()=>[]));
+async function printed(files,blobs,onPage){let lines=[];for(const f of files)lines.push(...await pdfText(f).catch(()=>[]));
   if(lines.map(l=>l.t).join('').length>40)return{src:'the PDF text',lines};
-  lines=await ocrPages(blobs,n=>say('m1',`Reading printed text (OCR), page ${n} of ${blobs.length}…`));return{src:'OCR',lines}}
+  lines=await ocrPages(blobs,onPage);return{src:'OCR',lines}}
 const asText=lines=>[...lines].sort((a,b)=>a.p-b.p||a.y-b.y||a.x-b.x).map(l=>`p${l.p} (${l.x},${l.y}) ${l.t}`).join('\n').slice(0,60000);
 const box=b=>Array.isArray(b)&&b.length===4&&b.every(v=>typeof v==='number'&&isFinite(v))?b.map(v=>Math.max(0,Math.min(100,v))):null;
 
-// ---------- step 1: define every field
+// ---------- worksheet types
+function drawFormTabs(){$('formTabs').innerHTML=S.forms.map((f,i)=>`<button data-i="${i}" aria-pressed="${i===S.cur}">${esc(f.name)}${f.fields.length?` <span class="muted small">(${f.fields.length})</span>`:''}</button>`).join('');
+  $('delForm').hidden=S.forms.length<2}
+$('formTabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.cur=+b.dataset.i;drawAll()});
+$('addForm').onclick=()=>{const f=newForm('Worksheet '+(S.forms.length+1));const prev=S.forms.find(x=>x.exp?.book);S.forms.push(f);S.cur=S.forms.length-1;
+  if(prev){f.exp={book:prev.exp.book,file:prev.exp.file};autoExp(f)}drawAll();$('formName').focus()};
+$('delForm').onclick=()=>{if(S.forms.length<2)return;const u=F().uid;S.forms.splice(S.cur,1);S.checks=S.checks.filter(c=>c.a.f!==u&&c.b.f!==u);S.filled.forEach(q=>{if(q.form===u)q.form=null});S.cur=0;drawAll()};
+$('formName').addEventListener('input',e=>{F().name=e.target.value||'Worksheet';drawFormTabs();drawChecks();drawQueue()});
+function drawAll(){const f=F();$('formName').value=f.name;drawFormTabs();
+  $('t1').innerHTML=f.blank.map((b,i)=>`<img alt="Blank page ${i+1}" src="${f.urls?.[i]||''}">`).join('');say('m1',f.msg1||'');say('m2',f.msg2||'');
+  drawFields();drawExp();drawChecks();drawQueue();ready()}
+
+// ---------- step 1: define every field of the selected type
 const OPTIONAL=/(^|_)(notes?|comments?|remarks?|other|specify)(_|$)/;
-async function setBlank(files){say('m1','Preparing pages…');try{S.blank=[];S.text=null;for(const f of files)S.blank.push(...await toImages(f));
-  $('t1').innerHTML=S.blank.map((b,i)=>`<img alt="Blank page ${i+1}" src="${URL.createObjectURL(b)}">`).join('');
-  try{S.text=await printed(files,S.blank);say('m1',`${S.text.lines.length} lines of printed text read from ${S.text.src}.`)}catch(e){S.text=null;say('m1','Printed text could not be read; the images will be used alone.')}
-  ready();if(mode)define()}catch(e){say('m1',why(e),true)}}
-drop('d1','f1',setBlank);
-$('readFields').onclick=()=>define();
-async function define(){const b=$('readFields');b.disabled=true;say('m1','Defining the fields… usually under a minute.');
-  try{const imgs=S.blank.slice(0,await limit());
+const fmsg=(f,k,t,err)=>{f[k]=t;if(f===F())say(k==='msg1'?'m1':'m2',t,err)};
+async function setBlank(files,f=F()){fmsg(f,'msg1','Preparing pages…');try{f.blank=[];f.text=null;for(const x of files)f.blank.push(...await toImages(x));f.urls=f.blank.map(b=>URL.createObjectURL(b));
+  if(f===F())drawAll();
+  try{f.text=await printed(files,f.blank,n=>fmsg(f,'msg1',`Reading printed text (OCR), page ${n} of ${f.blank.length}…`));fmsg(f,'msg1',`${f.text.lines.length} lines of printed text read from ${f.text.src}.`)}
+  catch{f.text=null;fmsg(f,'msg1','Printed text could not be read; the images will be used alone.')}
+  ready();if(mode)return define(f)}catch(e){fmsg(f,'msg1',why(e),true)}}
+drop('d1','f1',files=>setBlank(files));
+$('readFields').onclick=()=>define(F());
+async function define(f){f.busy=true;ready();fmsg(f,'msg1','Defining the fields… usually under a minute.');
+  try{const imgs=f.blank.slice(0,await limit());
     const r=await ask(`The images are the pages, in order, of a BLANK paper worksheet. List every place where a person writes, circles, ticks or initials an entry.
-Reply with only a JSON array, one object per entry, in reading order:
-{"name": unique snake_case id, "label": the printed label, "type": one of ${TYPES.join('|')}, "options": [the printed option texts] (choice only), "page": page number, "required": true or false, "box": [x0, y0, x1, y1]}
+Reply with only a JSON object: {"title": the form's printed title, "fields": [one object per entry, in reading order]}
+Each field: {"name": unique snake_case id, "label": the printed label, "type": one of ${TYPES.join('|')}, "options": [the printed option texts] (choice only), "page": page number, "required": true or false, "box": [x0, y0, x1, y1]}
 Rules: a row of options where one is circled or ticked is ONE choice field. A single box to tick is a checkbox. In a table, make one field per cell, named like row_1_<column>. Include ID fields such as subject or specimen ID. Leave out printed headings, instructions and footers.
 "required": false only when a blank is acceptable: free-text comments or notes, "other (specify)" lines, entries that apply only under a condition. Everything else true.
 "box": where the entry is written or marked (not its label), in % of the page width and height.
-Define everything: do not skip an entry because it seems minor (initials, dates, times, comment boxes, "N/A" boxes, corrections).${S.text?.lines.length?`
-Printed text on the form, from ${S.text.src} (may contain small reading errors; "p1 (x,y)" = page and position in % of width and height). Use it for the exact spelling of labels and options and to place each box, but let the images decide what is an entry:
-${asText(S.text.lines)}`:''}
-Example: [{"name":"specimen_id","label":"Specimen ID","type":"text","page":1,"required":true,"box":[30,14,60,17]},{"name":"wbc","label":"White blood cells","type":"choice","options":["None","1+","2+"],"page":1,"required":true,"box":[42,57,78,60]}]`,{images:imgs});
-    if(!Array.isArray(r)||!r.length)throw new Error('No fields came back; try again.');
-    const seen=new Set();S.fields=r.map(f=>{let n=snake(f.name||f.label),k=n,i=2;while(seen.has(k))k=n+'_'+i++;seen.add(k);const type=TYPES.includes(f.type)?f.type:'text';
-      return{name:k,label:String(f.label||k),type,options:Array.isArray(f.options)?f.options.map(String):[],page:Number.isInteger(f.page)?f.page:1,
-        required:typeof f.required==='boolean'?f.required:(type!=='checkbox'&&!OPTIONAL.test(k)),box:box(f.box)}});
-    S.subject=(S.fields.find(f=>/subject|specimen|patient|participant|sample.?(id|no|num)|accession/i.test(f.name+' '+f.label))||{}).name||null;
-    S.map={};drawFields();say('m1',`${S.fields.length} fields defined. Correct anything wrong; nothing else needs doing here.`);if(S.columns.length)match()}catch(e){say('m1',why(e),true)}finally{b.disabled=false;ready()}}
-function drawFields(){const tb=$('fields').tBodies[0];$('fields').hidden=$('fieldActs').hidden=!S.fields.length;
-  tb.innerHTML=S.fields.map((f,i)=>`<tr><td><input type="radio" name="subj" aria-label="Subject ID field" data-i="${i}" ${S.subject===f.name?'checked':''}></td>
-  <td><input type="checkbox" data-i="${i}" data-k="required" aria-label="Required: flag when left blank" ${f.required?'checked':''}></td>
-  <td><input data-i="${i}" data-k="label" value="${esc(f.label)}" aria-label="Label"></td><td><input data-i="${i}" data-k="name" value="${esc(f.name)}" aria-label="Name"></td>
-  <td><select data-i="${i}" data-k="type" aria-label="Type">${TYPES.map(t=>`<option ${t===f.type?'selected':''}>${t}</option>`).join('')}</select></td>
-  <td><input data-i="${i}" data-k="options" value="${esc(f.options.join(', '))}" aria-label="Options, comma separated" ${f.type==='choice'?'':'disabled'}></td>
-  <td><button class="x" data-del="${i}" aria-label="Remove ${esc(f.label)}">✕</button></td></tr>`).join('');drawMap();ready()}
-$('fields').addEventListener('change',e=>{const t=e.target,i=+t.dataset.i;if(t.name==='subj'){S.subject=S.fields[i].name;return}
-  const k=t.dataset.k;if(!k)return;const f=S.fields[i];if(k==='required'){f.required=t.checked;return}
-  if(k==='options')f.options=t.value.split(',').map(s=>s.trim()).filter(Boolean);
-  else if(k==='name'){const old=f.name;f.name=snake(t.value);if(S.map[old]!==undefined){S.map[f.name]=S.map[old];delete S.map[old]}if(S.subject===old)S.subject=f.name}else f[k]=t.value;
-  if(k==='type'||k==='name')drawFields();else drawMap()});
-$('fields').addEventListener('click',e=>{const d=e.target.dataset.del;if(d===undefined)return;S.fields.splice(+d,1);drawFields()});
-$('addField').onclick=()=>{S.fields.push({name:'field_'+(S.fields.length+1),label:'New field',type:'text',options:[],page:1,required:true,box:null});drawFields()};
-// templates (this browser only)
+Define everything: do not skip an entry because it seems minor (initials, dates, times, comment boxes, "N/A" boxes, corrections).${f.text?.lines.length?`
+Printed text on the form, from ${f.text.src} (may contain small reading errors; "p1 (x,y)" = page and position in % of width and height). Use it for the exact spelling of labels and options and to place each box, but let the images decide what is an entry:
+${asText(f.text.lines)}`:''}
+Example: {"title":"Gram Stain Worksheet","fields":[{"name":"specimen_id","label":"Specimen ID","type":"text","page":1,"required":true,"box":[30,14,60,17]},{"name":"wbc","label":"White blood cells","type":"choice","options":["None","1+","2+"],"page":1,"required":true,"box":[42,57,78,60]}]}`,{images:imgs});
+    const list=Array.isArray(r)?r:r?.fields;if(!Array.isArray(list)||!list.length)throw new Error('No fields came back; try again.');
+    if(/^Worksheet \d+$/.test(f.name)&&r?.title)f.name=String(r.title).slice(0,60);
+    const seen=new Set();f.fields=list.map(x=>{let n=snake(x.name||x.label),k=n,i=2;while(seen.has(k))k=n+'_'+i++;seen.add(k);const type=TYPES.includes(x.type)?x.type:'text';
+      return{name:k,label:String(x.label||k),type,options:Array.isArray(x.options)?x.options.map(String):[],page:Number.isInteger(x.page)?x.page:1,
+        required:typeof x.required==='boolean'?x.required:(type!=='checkbox'&&!OPTIONAL.test(k)),box:box(x.box)}});
+    f.subject=(f.fields.find(x=>/subject|specimen|patient|participant|sample.?(id|no|num)|accession/i.test(x.name+' '+x.label))||{}).name||null;
+    f.map={};fmsg(f,'msg1',`${f.fields.length} fields defined. Correct anything wrong; nothing else needs doing here.`);if(f===F())drawAll();else drawFormTabs();
+    if(f.columns.length)match(f);suggest(true)}catch(e){fmsg(f,'msg1',why(e),true)}finally{f.busy=false;ready()}}
+function drawFields(){const f=F(),tb=$('fields').tBodies[0];$('fields').hidden=$('fieldActs').hidden=!f.fields.length;
+  tb.innerHTML=f.fields.map((x,i)=>`<tr><td><input type="radio" name="subj" aria-label="Subject ID field" data-i="${i}" ${f.subject===x.name?'checked':''}></td>
+  <td><input type="checkbox" data-i="${i}" data-k="required" aria-label="Required: flag when left blank" ${x.required?'checked':''}></td>
+  <td><input data-i="${i}" data-k="label" value="${esc(x.label)}" aria-label="Label"></td><td><input data-i="${i}" data-k="name" value="${esc(x.name)}" aria-label="Name"></td>
+  <td><select data-i="${i}" data-k="type" aria-label="Type">${TYPES.map(t=>`<option ${t===x.type?'selected':''}>${t}</option>`).join('')}</select></td>
+  <td><input data-i="${i}" data-k="options" value="${esc(x.options.join(', '))}" aria-label="Options, comma separated" ${x.type==='choice'?'':'disabled'}></td>
+  <td><button class="x" data-del="${i}" aria-label="Remove ${esc(x.label)}">✕</button></td></tr>`).join('');drawMap()}
+$('fields').addEventListener('change',e=>{const f=F(),t=e.target,i=+t.dataset.i;if(t.name==='subj'){f.subject=f.fields[i].name;return}
+  const k=t.dataset.k;if(!k)return;const x=f.fields[i];if(k==='required'){x.required=t.checked;return}
+  if(k==='options')x.options=t.value.split(',').map(s=>s.trim()).filter(Boolean);
+  else if(k==='name'){const old=x.name;x.name=snake(t.value);if(f.map[old]!==undefined){f.map[x.name]=f.map[old];delete f.map[old]}if(f.subject===old)f.subject=x.name;
+    for(const c of S.checks)for(const s of [c.a,c.b])if(s.f===f.uid&&s.field===old)s.field=x.name}else x[k]=t.value;
+  if(k==='type'||k==='name'){drawFields();drawChecks()}else{drawMap();drawChecks()}});
+$('fields').addEventListener('click',e=>{const d=e.target.dataset.del;if(d===undefined)return;F().fields.splice(+d,1);drawFields();drawChecks();drawFormTabs()});
+$('addField').onclick=()=>{const f=F();f.fields.push({name:'field_'+(f.fields.length+1),label:'New field',type:'text',options:[],page:1,required:true,box:null});drawFields();drawFormTabs()};
+
+// saved setups (this browser only): every worksheet type, its column map, and the cross-checks
 const TK='wsr.templates.v1';const tpls=()=>{try{return JSON.parse(localStorage.getItem(TK)||'{}')}catch{return{}}};
 const putTpls=o=>{try{localStorage.setItem(TK,JSON.stringify(o))}catch{}};
-function drawTpls(){const o=tpls();$('tplList').innerHTML='<option value="">Choose a saved template</option>'+Object.keys(o).map(k=>`<option>${esc(k)}</option>`).join('')}
-const current=()=>({fields:S.fields,subject:S.subject,map:S.map});
-function useTpl(t){if(!t||!Array.isArray(t.fields))throw new Error('That is not a template.');
-  S.fields=t.fields.map(f=>{const name=snake(f.name),type=TYPES.includes(f.type)?f.type:'text';return{name,label:String(f.label||f.name),type,options:Array.isArray(f.options)?f.options.map(String):[],
-    page:Number.isInteger(f.page)?f.page:1,required:typeof f.required==='boolean'?f.required:(type!=='checkbox'&&!OPTIONAL.test(name)),box:box(f.box)}});
-  S.subject=t.subject||null;S.map=t.map&&typeof t.map==='object'?t.map:{};drawFields()}
-$('saveTpl').onclick=()=>{const n=$('tplName').value.trim()||'Worksheet '+new Date().toLocaleDateString();const o=tpls();o[n]=current();putTpls(o);drawTpls();say('m1',`Saved “${n}” in this browser.`)};
-$('loadTpl').onclick=()=>{const o=tpls()[$('tplList').value];if(o){useTpl(o);say('m1','Template loaded.')}};
+function drawTpls(){const o=tpls();$('tplList').innerHTML='<option value="">Choose a saved setup</option>'+Object.keys(o).map(k=>`<option>${esc(k)}</option>`).join('')}
+const current=()=>({version:2,forms:S.forms.map(f=>({uid:f.uid,name:f.name,fields:f.fields,subject:f.subject,map:f.map})),checks:S.checks});
+const cleanField=x=>{const name=snake(x.name),type=TYPES.includes(x.type)?x.type:'text';return{name,label:String(x.label||x.name),type,options:Array.isArray(x.options)?x.options.map(String):[],
+  page:Number.isInteger(x.page)?x.page:1,required:typeof x.required==='boolean'?x.required:(type!=='checkbox'&&!OPTIONAL.test(name)),box:box(x.box)}};
+function useTpl(t){const forms=Array.isArray(t?.forms)?t.forms:Array.isArray(t?.fields)?[{name:'Worksheet 1',fields:t.fields,subject:t.subject,map:t.map}]:null;
+  if(!forms)throw new Error('That is not a saved setup.');const ids={};
+  S.forms=forms.map(x=>{const f=newForm(String(x.name||'Worksheet'));ids[x.uid||'']=f.uid;f.fields=(x.fields||[]).map(cleanField);f.subject=x.subject||null;f.map=x.map&&typeof x.map==='object'?x.map:{};return f});
+  S.checks=(Array.isArray(t.checks)?t.checks:[]).map(c=>({...c,a:{...c.a,f:ids[c.a?.f]},b:{...c.b,f:ids[c.b?.f]}})).filter(c=>c.a.f&&c.b.f);S.cur=0;drawAll()}
+$('saveTpl').onclick=()=>{const n=$('tplName').value.trim()||'Setup '+new Date().toLocaleDateString();const o=tpls();o[n]=current();putTpls(o);drawTpls();say('m1',`Saved “${n}” in this browser.`)};
+$('loadTpl').onclick=()=>{const o=tpls()[$('tplList').value];if(o){try{useTpl(o);say('m1','Setup loaded. Load the export for each type in step 2.')}catch(e){say('m1',why(e),true)}}};
 $('delTpl').onclick=()=>{const o=tpls();delete o[$('tplList').value];putTpls(o);drawTpls()};
-$('copyTpl').onclick=async()=>{const t=JSON.stringify(current(),null,1);$('tplText').value=t;try{await navigator.clipboard.writeText(t);say('m1','Template copied.')}catch{say('m1','Template is in the box below; copy it from there.')}};
-$('useTpl').onclick=()=>{try{useTpl(JSON.parse($('tplText').value));say('m1','Template loaded.')}catch(e){say('m1',why(e),true)}};
+$('copyTpl').onclick=async()=>{const t=JSON.stringify(current(),null,1);$('tplText').value=t;try{await navigator.clipboard.writeText(t);say('m1','Setup copied.')}catch{say('m1','The setup is in the box below; copy it from there.')}};
+$('useTpl').onclick=()=>{try{useTpl(JSON.parse($('tplText').value));say('m1','Setup loaded.')}catch(e){say('m1',why(e),true)}};
 drawTpls();
 
-// ---------- step 2: export
+// ---------- step 2: export for the selected type
 const opt=(arr,sel,empty)=>(empty?`<option value="">${empty}</option>`:'')+arr.map(c=>`<option ${c===sel?'selected':''}>${esc(c)}</option>`).join('');
-async function setExport(files){const f=files[0];if(!f)return;say('m2','Reading the export…');
-  try{if(!window.XLSX)throw new Error('The spreadsheet reader did not load.');S.book=XLSX.read(new Uint8Array(await f.arrayBuffer()),{type:'array',raw:/\.(csv|txt)$/i.test(f.name)});S.file=f.name;
-    $('sheet').innerHTML=opt(S.book.SheetNames,S.book.SheetNames[0]);const kept=Object.values(S.map).some(Boolean);loadSheet();if(mode&&S.fields.length&&!kept)match()}catch(e){say('m2',why(e),true)}}
-drop('d2','f2',setExport);
-function loadSheet(){S.sheet=$('sheet').value;const ws=S.book.Sheets[S.sheet];const a=XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:false,blankrows:false});
-  S.cols=(a[0]||[]).map((c,i)=>String(c).trim()||'Column '+(i+1));S.rows=a.slice(1).map((r,i)=>Object.fromEntries([...S.cols.map((c,j)=>[c,String(r[j]??'').trim()]),['__row',i+2]]));
-  const has=re=>S.cols.find(c=>re.test(c));const long=has(/^value$/i)&&has(/^(field|item|variable|question|field ?name)$/i);
-  $('layout').value=long?'long':'wide';
-  $('subjCol').innerHTML=opt(S.cols,has(/subject|specimen|patient|participant|sample/i)||S.cols[0]);
-  $('fieldCol').innerHTML=opt(S.cols,has(/^(field|item|variable|question|field ?name)$/i));$('valueCol').innerHTML=opt(S.cols,has(/^value$/i));
-  $('formCol').innerHTML=opt(S.cols,has(/^(form|crf|page|event)/i),'None');$('expOpts').hidden=false;build()}
-function build(){const L=$('layout').value==='long';document.querySelectorAll('.lg').forEach(e=>e.hidden=!L);
-  const sc=$('subjCol').value;S.records=new Map();
-  if(L){const fc=$('fieldCol').value,vc=$('valueCol').value,form=$('formCol').value;
-    if(form){const forms=[...new Set(S.rows.map(r=>r[form]))].filter(Boolean);const keep=$('formVal').value;$('formVal').innerHTML=opt(forms,forms.includes(keep)?keep:forms[0]);$('formVal').parentElement.hidden=false}else $('formVal').parentElement.hidden=true;
-    const fv=form?$('formVal').value:null;const cols=[];
-    for(const r of S.rows){if(fv&&r[form]!==fv)continue;const k=normId(r[sc]);if(!k)continue;const fld=r[fc];if(!fld)continue;if(!cols.includes(fld))cols.push(fld);
-      const rec=S.records.get(k)||{_id:r[sc],_rows:{}};if(!(fld in rec)||rec[fld]===''){rec[fld]=r[vc];rec._rows[fld]=r}S.records.set(k,rec)}S.columns=cols}
-  else{S.columns=S.cols.filter(c=>c!==sc);for(const r of S.rows){const k=normId(r[sc]);if(k&&!S.records.has(k))S.records.set(k,{...r,_id:r[sc],_row:r})}}
-  for(const k of Object.keys(S.map))if(S.map[k]&&!S.columns.includes(S.map[k]))delete S.map[k];
-  say('m2',`${S.records.size} subjects, ${S.columns.length} data columns.`);if(S.fields.length&&!Object.values(S.map).some(Boolean))guess();drawMap();ready()}
-$('sheet').onchange=loadSheet;['layout','subjCol','fieldCol','valueCol','formCol','formVal'].forEach(id=>$(id).onchange=build);
-const words=s=>new Set(String(s).toLowerCase().replace(/[_\-()/.,:]/g,' ').split(/\s+/).filter(w=>w.length>1&&!/^(the|of|by|a|in|to)$/.test(w)));
-function guess(){for(const f of S.fields){if(f.name===S.subject)continue;const fw=words(f.label+' '+f.name.replace(/_/g,' '));let best=null,bs=0;
-  for(const c of S.columns){const cw=words(c);let n=0;for(const w of cw)if(fw.has(w))n++;const s=n/Math.max(1,new Set([...fw,...cw]).size);if(s>bs){bs=s;best=c}}
-  S.map[f.name]=bs>=.34?best:''}}
-function example(col){for(const r of S.records.values())if(r[col])return r[col];return''}
-function drawMap(){const show=S.fields.length&&S.columns.length;$('map').hidden=!show;if(!show)return;
-  $('map').tBodies[0].innerHTML=S.fields.filter(f=>f.name!==S.subject).map(f=>`<tr><td>${esc(f.label)}<div class="small muted">${esc(f.name)}</div></td>
-  <td><select data-f="${esc(f.name)}" aria-label="Column for ${esc(f.label)}">${opt(S.columns,S.map[f.name],'Not in the export')}</select></td><td class="small">${esc(S.map[f.name]?example(S.map[f.name]):'')}</td></tr>`).join('')}
-$('map').addEventListener('change',e=>{const f=e.target.dataset.f;if(f){S.map[f]=e.target.value;drawMap();ready()}});
-$('matchCols').onclick=()=>match();
-async function match(){const b=$('matchCols');b.disabled=true;guess();drawMap();say('m2','Matching columns…');
-  try{const flds=S.fields.filter(f=>f.name!==S.subject).map(f=>({name:f.name,label:f.label,type:f.type,options:f.options.length?f.options:undefined}));
-    const cols=S.columns.slice(0,600).map(c=>({column:c,example:example(c).slice(0,40)}));
-    const r=await ask(`Match each worksheet field to the data-export column that holds the same information.
+async function setExport(files,f=F()){const file=files[0];if(!file)return;fmsg(f,'msg2','Reading the export…');
+  try{if(!window.XLSX)throw new Error('The spreadsheet reader did not load.');
+    const book=XLSX.read(new Uint8Array(await file.arrayBuffer()),{type:'array',raw:/\.(csv|txt)$/i.test(file.name)});
+    const kept=Object.values(f.map).some(Boolean);f.exp={book,file:file.name};autoExp(f);if(f===F())drawExp();if(mode&&f.fields.length&&!kept)await match(f)}catch(e){fmsg(f,'msg2',why(e),true)}}
+drop('d2','f2',files=>setExport(files));
+function sheetRows(f){const ws=f.exp.book.Sheets[f.exp.sheet];const a=XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:false,blankrows:false});
+  f.cols=(a[0]||[]).map((c,i)=>String(c).trim()||'Column '+(i+1));f.rows=a.slice(1).map((r,i)=>Object.fromEntries([...f.cols.map((c,j)=>[c,String(r[j]??'').trim()]),['__row',i+2]]))}
+function autoExp(f){const e=f.exp,names=e.book.SheetNames;e.sheet=names.length>1?names.reduce((b,n)=>overlap(n,f.name)>overlap(b,f.name)?n:b,names[0]):names[0];sheetRows(f);
+  const has=re=>f.cols.find(c=>re.test(c));e.layout=has(/^value$/i)&&has(/^(field|item|variable|question|field ?name)$/i)?'long':'wide';
+  e.subjCol=has(/subject|specimen|patient|participant|sample/i)||f.cols[0];e.fieldCol=has(/^(field|item|variable|question|field ?name)$/i)||f.cols[0];e.valueCol=has(/^value$/i)||f.cols[0];
+  e.formCol=has(/^(form|crf|page|event)/i)||'';e.formVal='';if(e.formCol){const forms=[...new Set(f.rows.map(r=>r[e.formCol]))].filter(Boolean);e.formVal=forms.reduce((b,n)=>overlap(n,f.name)>overlap(b,f.name)?n:b,forms[0]||'')}
+  buildExp(f)}
+function buildExp(f){const e=f.exp;if(!e?.book){f.records=new Map();f.columns=[];return}if(!f.rows.length||e._sheet!==e.sheet){sheetRows(f);e._sheet=e.sheet}
+  const sc=e.subjCol;f.records=new Map();
+  if(e.layout==='long'){const cols=[];for(const r of f.rows){if(e.formCol&&e.formVal&&r[e.formCol]!==e.formVal)continue;const k=normId(r[sc]);if(!k)continue;const fld=r[e.fieldCol];if(!fld)continue;if(!cols.includes(fld))cols.push(fld);
+      const rec=f.records.get(k)||{_id:r[sc],_rows:{}};if(!(fld in rec)||rec[fld]===''){rec[fld]=r[e.valueCol];rec._rows[fld]=r}f.records.set(k,rec)}f.columns=cols}
+  else{f.columns=f.cols.filter(c=>c!==sc&&!(e.formCol&&c===e.formCol));for(const r of f.rows){if(e.formCol&&e.formVal&&r[e.formCol]!==e.formVal)continue;const k=normId(r[sc]);if(k&&!f.records.has(k))f.records.set(k,{...r,_id:r[sc],_row:r})}}
+  for(const k of Object.keys(f.map))if(f.map[k]&&!f.columns.includes(f.map[k]))delete f.map[k];
+  fmsg(f,'msg2',`${e.file}: ${f.records.size} subjects, ${f.columns.length} data columns.`);if(f.fields.length&&!Object.values(f.map).some(Boolean))guess(f)}
+function drawExp(){const f=F(),e=f.exp;$('expOpts').hidden=!e?.book;if(!e?.book){drawMap();return}
+  $('sheet').innerHTML=opt(e.book.SheetNames,e.sheet);$('layout').value=e.layout;$('subjCol').innerHTML=opt(f.cols,e.subjCol);$('fieldCol').innerHTML=opt(f.cols,e.fieldCol);$('valueCol').innerHTML=opt(f.cols,e.valueCol);
+  $('formCol').innerHTML=opt(f.cols,e.formCol,'None');const forms=e.formCol?[...new Set(f.rows.map(r=>r[e.formCol]))].filter(Boolean):[];$('formVal').innerHTML=opt(forms,e.formVal,'All');
+  document.querySelectorAll('.lg').forEach(x=>x.hidden=e.layout!=='long');$('formValBox').hidden=!e.formCol;drawMap();ready()}
+const EXK={sheet:'sheet',layout:'layout',subjCol:'subjCol',fieldCol:'fieldCol',valueCol:'valueCol',formCol:'formCol',formVal:'formVal'};
+for(const id of Object.keys(EXK))$(id).onchange=()=>{const f=F();if(!f.exp)return;f.exp[EXK[id]]=$(id).value;if(id==='sheet'){f.rows=[];f.exp._sheet=null}if(id==='formCol')f.exp.formVal='';buildExp(f);drawExp()};
+function guess(f){for(const x of f.fields){if(x.name===f.subject)continue;let best=null,bs=0;for(const c of f.columns){const s=overlap(x.label+' '+x.name.replace(/_/g,' '),c);if(s>bs){bs=s;best=c}}f.map[x.name]=bs>=.34?best:''}}
+function example(f,col){for(const r of f.records.values())if(r[col])return r[col];return''}
+function drawMap(){const f=F(),show=f.fields.length&&f.columns.length;$('map').hidden=!show;if(!show)return;
+  $('map').tBodies[0].innerHTML=f.fields.filter(x=>x.name!==f.subject).map(x=>`<tr><td>${esc(x.label)}<div class="small muted">${esc(x.name)}</div></td>
+  <td><select data-f="${esc(x.name)}" aria-label="Column for ${esc(x.label)}">${opt(f.columns,f.map[x.name],'Not in the export')}</select></td><td class="small">${esc(f.map[x.name]?example(f,f.map[x.name]):'')}</td></tr>`).join('')}
+$('map').addEventListener('change',e=>{const n=e.target.dataset.f;if(n){F().map[n]=e.target.value;drawMap();ready()}});
+$('matchCols').onclick=()=>match(F());
+async function match(f){f.busy=true;ready();guess(f);if(f===F())drawMap();fmsg(f,'msg2','Matching columns…');
+  try{const flds=f.fields.filter(x=>x.name!==f.subject).map(x=>({name:x.name,label:x.label,type:x.type,options:x.options.length?x.options:undefined}));
+    const cols=f.columns.slice(0,600).map(c=>({column:c,example:example(f,c).slice(0,40)}));
+    const r=await ask(`Match each field of the worksheet "${f.name}" to the data-export column that holds the same information.
 Worksheet fields: ${JSON.stringify(flds)}
 Export columns with an example value: ${JSON.stringify(cols)}
 Reply with only a JSON object {"<field name>": "<exact column name>" or null}. Use null when no column clearly holds that field. Do not use one column for two fields unless they are plainly the same data.`,{quick:true});
-    let n=0;for(const f of flds){const c=r?.[f.name];if(typeof c==='string'&&S.columns.includes(c)){S.map[f.name]=c;n++}else if(c===null)S.map[f.name]=''}
-    drawMap();say('m2',`${n} of ${flds.length} fields matched. Check each one; unmatched fields are still checked for blanks.`)}
-  catch(e){say('m2','Matched by name only. '+why(e),true)}finally{b.disabled=false;ready()}}
+    let n=0;for(const x of flds){const c=r?.[x.name];if(typeof c==='string'&&f.columns.includes(c)){f.map[x.name]=c;n++}else if(c===null)f.map[x.name]=''}
+    fmsg(f,'msg2',`${n} of ${flds.length} fields matched. Check each one; unmatched fields are still checked for blanks.`)}
+  catch(e){fmsg(f,'msg2','Matched by name only. '+why(e),true)}finally{f.busy=false;if(f===F())drawMap();ready()}}
 
-// ---------- step 3: read and compare
-async function setFilled(files){for(const f of files)S.filled.push({file:f,state:'waiting'});drawQueue();ready()}
+// ---------- step 3: cross-checks
+const ref=s=>{const f=byUid(s.f);const x=f?.fields.find(y=>y.name===s.field);return{f,x}};
+const refName=s=>{const {f,x}=ref(s);return f&&x?`${f.name}: ${x.label}`:'(removed field)'};
+const allFields=()=>S.forms.flatMap(f=>f.fields.map(x=>({v:`${f.uid}|${x.name}`,t:`${f.name}: ${x.label}`})));
+const tableText=t=>(t||[]).map(r=>`${r.a} => ${r.b.join(', ')}`).join('\n');
+const parseTable=s=>s.split('\n').map(l=>l.split(/=>|→/)).filter(p=>p.length===2&&p[0].trim()).map(([a,b])=>({a:a.trim(),b:b.split(',').map(x=>x.trim()).filter(Boolean)}));
+function drawChecks(){const all=allFields(),sel=(s,k,i)=>`<select data-i="${i}" data-k="${k}" aria-label="Entry ${k.toUpperCase()}">${all.map(o=>`<option value="${esc(o.v)}" ${o.v===`${s.f}|${s.field}`?'selected':''}>${esc(o.t)}</option>`).join('')}</select>`;
+  $('checks').innerHTML=S.checks.map((c,i)=>`<div class="ck"><div class="top2"><input data-i="${i}" data-k="name" value="${esc(c.name)}" aria-label="Check name"><button class="x" data-del="${i}" aria-label="Remove check ${esc(c.name)}">✕</button></div>
+    <div class="rule">${sel(c.a,'a',i)}<select data-i="${i}" data-k="rel" aria-label="Rule">${Object.entries(RELS).map(([k,v])=>`<option value="${k}" ${k===c.rel?'selected':''}>${v}</option>`).join('')}</select>${sel(c.b,'b',i)}</div>
+    ${c.rel==='map'?`<label class="lab" for="tb${i}">Allowed pairs: A value =&gt; B values</label><textarea id="tb${i}" data-i="${i}" data-k="table">${esc(tableText(c.table))}</textarea>`:''}</div>`).join('');ready()}
+$('checks').addEventListener('change',e=>{const t=e.target,c=S.checks[+t.dataset.i],k=t.dataset.k;if(!c||!k)return;
+  if(k==='a'||k==='b'){const [f,field]=t.value.split('|');c[k]={f,field}}else if(k==='table')c.table=parseTable(t.value);else c[k]=t.value;if(k==='rel')drawChecks()});
+$('checks').addEventListener('click',e=>{const d=e.target.closest('[data-del]')?.dataset.del;if(d===undefined)return;S.checks.splice(+d,1);drawChecks()});
+$('addCheck').onclick=()=>{const all=allFields();if(!all.length)return;const [f,field]=all[0].v.split('|'),[f2,field2]=(all[1]||all[0]).v.split('|');
+  S.checks.push({name:'New cross-check',a:{f,field},rel:'same',b:{f:f2,field:field2},table:[]});drawChecks()};
+$('suggest').onclick=()=>suggest(false);
+let suggesting=false,suggestAgain=false;
+async function suggest(auto){if(!mode)return;if(suggesting){suggestAgain=true;return}const forms=S.forms.filter(f=>f.fields.length);if(!forms.length)return;suggesting=true;ready();say('mC','Looking for entries that should agree…');
+  try{const spec=forms.map(f=>({worksheet:f.name,fields:f.fields.map(x=>({name:x.name,label:x.label,type:x.type,...(x.options.length?{options:x.options}:{})}))}));
+    const r=await ask(`These are the entries of one or more paper worksheets filled in for the same subject or specimen:
+${JSON.stringify(spec)}
+List cross-checks: pairs of entries, on one worksheet or across worksheets, that must agree for the record to be consistent. Three kinds:
+- "same": the two entries must hold the same value (e.g. workflow type, specimen type or ID repeated on two forms).
+- "before": A must be on or before B (dates, times, or numbers that must increase, e.g. prep start before plating).
+- "map": only some combinations are allowed; give the table of allowed pairs, e.g. a Gram stain quantity against a culture plate quantity, or "if no organisms were seen, the morphology must be N/A". Use the printed option texts. In a table, "*" means any value, "(blank)" nothing written, "(filled)" anything written; A values that are not listed are not checked.
+Only list checks a careful study monitor would expect; do not pair unrelated entries.
+Reply with only a JSON array: [{"name": short description, "a": {"worksheet": name, "field": field name}, "rel": "same"|"before"|"map", "b": {"worksheet": name, "field": field name}, "table": [{"a": value, "b": [allowed values]}] (map only)}]`);
+    const list=Array.isArray(r)?r:r?.checks||[];let n=0;
+    const find=s=>{const f=forms.find(f=>f.name===s?.worksheet)||forms.find(f=>normId(f.name)===normId(s?.worksheet));return f&&f.fields.some(x=>x.name===s?.field)?{f:f.uid,field:s.field}:null};
+    const key=c=>`${c.a.f}|${c.a.field}|${c.rel}|${c.b.f}|${c.b.field}`,have=new Set(S.checks.map(key));
+    for(const c of list){const a=find(c.a),b=find(c.b);if(!a||!b||!RELS[c.rel])continue;
+      const k={name:String(c.name||'Cross-check').slice(0,80),a,rel:c.rel,b,table:c.rel==='map'&&Array.isArray(c.table)?c.table.filter(t=>t&&t.a!=null).map(t=>({a:String(t.a),b:(Array.isArray(t.b)?t.b:[t.b]).map(String)})):[]};
+      if(!have.has(key(k))){S.checks.push(k);have.add(key(k));n++}}
+    drawChecks();say('mC',n?`${n} cross-check${n>1?'s':''} suggested. Check each one; remove any that do not apply.`:auto?'':'No new cross-checks found.')}
+  catch(e){say('mC',why(e),true)}finally{suggesting=false;ready();if(suggestAgain){suggestAgain=false;suggest(true)}}}
+
+// ---------- step 4: filled worksheets
+function typeFor(name){if(S.forms.length===1)return S.forms[0].uid;let best=null,bs=0;for(const f of S.forms){const s=overlap(name.replace(/\.[^.]+$/,''),f.name);if(s>bs){bs=s;best=f}}return bs>0?best.uid:null}
+async function setFilled(files){const add=files.map(file=>({file,form:typeFor(file.name),state:'waiting'}));S.filled.push(...add);drawQueue();ready();
+  const open=add.filter(q=>!q.form);if(!open.length||!mode)return;
+  for(const q of open){q.state='finding its type…';drawQueue();
+    try{const img=(await toImages(q.file,1)).slice(0,1);q.imgs=null;
+      const r=await ask(`Which of these worksheet types is the attached page? Types: ${JSON.stringify(S.forms.map(f=>f.name))}. Reply with only {"type": one of the names, or null if none fits}.`,{images:img,quick:true});
+      const f=S.forms.find(f=>f.name===r?.type);q.form=f?.uid||null;q.state=f?'waiting':'type not recognised: choose one'}catch(e){q.state='choose a type'}drawQueue();ready()}}
 drop('d3','f3',setFilled);
-function drawQueue(){$('queue').innerHTML=S.filled.map(q=>`<li>${esc(q.file.name)} — <span class="muted">${esc(q.state)}</span></li>`).join('')}
-const PROMPT=flds=>`These images are the pages, in order, of ONE filled-in paper worksheet. Read the handwritten and marked entries for these fields:
+function drawQueue(){$('queue').hidden=!S.filled.length;
+  $('queue').tBodies[0].innerHTML=S.filled.map((q,i)=>`<tr><td>${esc(q.file.name)}</td><td><select data-i="${i}" aria-label="Worksheet type for ${esc(q.file.name)}">${q.form?'':'<option value="">Choose…</option>'}${S.forms.map(f=>`<option value="${f.uid}" ${f.uid===q.form?'selected':''}>${esc(f.name)}</option>`).join('')}</select></td>
+  <td class="muted">${esc(q.state)}</td><td><button class="x" data-del="${i}" aria-label="Remove ${esc(q.file.name)}">✕</button></td></tr>`).join('')}
+$('queue').addEventListener('change',e=>{const q=S.filled[+e.target.dataset.i];if(q){q.form=e.target.value||null;ready()}});
+$('queue').addEventListener('click',e=>{const d=e.target.dataset.del;if(d===undefined)return;S.filled.splice(+d,1);drawQueue();ready()});
+$('clearFilled').onclick=()=>{S.filled=[];drawQueue();ready()};
+const PROMPT=(name,flds)=>`These images are the pages, in order, of ONE filled-in paper worksheet ("${name}"). Read the handwritten and marked entries for these fields:
 ${JSON.stringify(flds)}
 Reply with only a JSON object: {"fields": {"<name>": {"value": string or null, "confidence": number from 0 to 1, "evidence": "short note on what is on the page", "page": page number, "box": [x0, y0, x1, y1]}}}
 Rules:
@@ -371,25 +468,27 @@ Rules:
 - Written "N/A" means value "N/A". Nothing written means null; say "blank" in evidence.
 - confidence below 0.8 when the writing is unclear, faint, cut off or ambiguous, or when you cannot tell whether the space is really blank.
 - Read only what is on the page; never infer what a value should be.`;
-$('review').onclick=async()=>{const b=$('review');ctl=null;b.disabled=true;$('stop').hidden=false;S.filled.forEach(q=>q.state='waiting');S.out=[];let done=0;
-  const flds=S.fields.map(f=>({name:f.name,label:f.label,type:f.type,...(f.options.length?{options:f.options}:{}),page:f.page,...(f.box?{box_hint:f.box}:{})}));const max=await limit();
-  for(const q of S.filled){if(ctl?.signal.aborted)break;q.state='reading…';drawQueue();say('m3',`Reading ${done+1} of ${S.filled.length}…`);
+$('review').onclick=async()=>{const b=$('review');ctl=null;b.disabled=true;$('stop').hidden=false;S.out=[];S.cross=[];let done=0;const max=await limit();
+  const todo=S.filled.filter(q=>q.form&&byUid(q.form)?.fields.length);S.filled.forEach(q=>{q.state=todo.includes(q)?'waiting':'skipped: no worksheet type with fields';q.read=null});drawQueue();
+  for(const q of todo){if(ctl?.signal.aborted)break;const f=byUid(q.form);q.state='reading…';drawQueue();say('m3',`Reading ${done+1} of ${todo.length}…`);
     try{q.imgs=await toImages(q.file,max);ctl=new AbortController();
-      const r=await ask(PROMPT(flds),{images:q.imgs,signal:ctl.signal});q.read=r?.fields||{};const rows=compare(q);S.out.push(...rows);
+      const flds=f.fields.map(x=>({name:x.name,label:x.label,type:x.type,...(x.options.length?{options:x.options}:{}),page:x.page,...(x.box?{box_hint:x.box}:{})}));
+      const r=await ask(PROMPT(f.name,flds),{images:q.imgs,signal:ctl.signal});q.read=r?.fields||{};const rows=compare(q,f);S.out.push(...rows);
       const c=tally(rows);q.state=`${c.match} of ${c.cmp} agree, ${c.missing} missing`+(q.subjVia==='file name'?' (subject from file name)':'')}
     catch(e){q.state=e?.code==='cancelled'||e?.name==='AbortError'?'stopped':'could not read: '+why(e)}
-    done++;drawQueue();if(S.out.length)drawResults()}
+    done++;drawQueue();crossCheck();if(S.out.length)drawResults()}
   ctl=null;$('stop').hidden=true;b.disabled=false;say('m3',S.out.length?'Done. Results are below.':'Nothing was reviewed.');ready()};
 $('stop').onclick=()=>{ctl?.abort();ctl={signal:{aborted:true}}};
 
+// ---------- comparing
 const MON={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
 const pad=n=>String(n).padStart(2,'0');const yr=y=>y<100?2000+y:y;
-function date(s){let m;s=s.trim();
+function date(s){let m;s=String(s).trim();
   if(m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))return`${m[1]}-${pad(m[2])}-${pad(m[3])}`;
   if(m=s.match(/^(\d{1,2})[\s\-\/.]?([a-z]{3})[a-z]*[\s\-\/.,]?(\d{2,4})$/i)){const mo=MON[m[2].toLowerCase()];if(mo)return`${yr(+m[3])}-${pad(mo)}-${pad(m[1])}`}
   if(m=s.match(/^([a-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})$/i)){const mo=MON[m[1].toLowerCase()];if(mo)return`${m[3]}-${pad(mo)}-${pad(m[2])}`}
   if(m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/))return`${yr(+m[3])}-${pad(m[1])}-${pad(m[2])}`;return null}
-function time(s){let m=s.trim().toLowerCase().match(/^(\d{1,2}):?(\d{2})(?::\d{2})?\s*(am|pm|a\.m\.|p\.m\.)?$/);if(!m)return null;let h=+m[1];
+function time(s){let m=String(s).trim().toLowerCase().match(/^(\d{1,2}):?(\d{2})(?::\d{2})?\s*(am|pm|a\.m\.|p\.m\.)?$/);if(!m)return null;let h=+m[1];
   if(m[3]){const pm=m[3][0]==='p';if(h===12)h=pm?12:0;else if(pm)h+=12}return h<24&&+m[2]<60?`${pad(h)}:${m[2]}`:null}
 const TRUE=new Set(['checked','yes','y','true','1','x','✓','ticked','on']),FALSE=new Set(['unchecked','no','n','false','0','off','']);
 function norm(v,type){let s=String(v??'').trim();const blank=s===''||/^(n\/?a|not applicable|-+|null)$/i.test(s);
@@ -397,95 +496,128 @@ function norm(v,type){let s=String(v??'').trim();const blank=s===''||/^(n\/?a|no
   if(blank)return{blank:true,s:''};const d=date(s),t=time(s);if(d)return{s:d};if(t&&(type==='time'||/:/.test(s)))return{s:t};
   const n=s.replace(/,/g,'');if(/^[<>]?-?\d+(\.\d+)?$/.test(n)&&!/^0\d/.test(n))return{s:n.replace(/^(-?\d+)(\.\d*?)0+$/,'$1$2').replace(/\.$/,'')};
   return{s:s.toLowerCase().replace(/\s+/g,' ').replace(/[.;]$/,'')}}
-function same(a,b,f){const A=norm(a,f.type),B=norm(b,f.type);if(A.blank&&B.blank)return'blank';if(A.blank!==B.blank)return false;if(A.s===B.s)return true;
-  if(f.type==='choice'&&A.s.length>=2&&B.s.length>=2&&(A.s.startsWith(B.s)||B.s.startsWith(A.s)))return true;
-  const strip=x=>x.replace(/[^a-z0-9+<>]/g,'');return strip(A.s)!==''&&strip(A.s)===strip(B.s)}
+function same(a,b,x){const A=norm(a,x.type),B=norm(b,x.type);if(A.blank&&B.blank)return'blank';if(A.blank!==B.blank)return false;if(A.s===B.s)return true;
+  if(x.type==='choice'&&A.s.length>=2&&B.s.length>=2&&(A.s.startsWith(B.s)||B.s.startsWith(A.s)))return true;
+  const strip=y=>y.replace(/[^a-z0-9+<>]/g,'');return strip(A.s)!==''&&strip(A.s)===strip(B.s)}
 const empty=v=>v===null||v===undefined||String(v).trim()==='';
-function compare(q){const r=q.read,sf=S.subject;let sid=sf?r[sf]?.value:null,rec=sid?S.records.get(normId(sid)):null;q.subjVia='worksheet';
-  if(!rec){const fn=normId(q.file.name.replace(/\.[^.]+$/,''));let best='';for(const k of S.records.keys())if(fn.includes(k)&&k.length>best.length)best=k;if(best){rec=S.records.get(best);q.subjVia='file name'}}
-  const subj=rec?rec._id:(sid||'not found');q.subj=subj;
-  return S.fields.filter(f=>f.name!==sf).map(f=>{const x=r[f.name]||{},w=x.value??null,conf=typeof x.confidence==='number'?x.confidence:0,col=S.map[f.name];
+function compare(q,f){const r=q.read,sf=f.subject;let sid=sf?r[sf]?.value:null,rec=sid?f.records.get(normId(sid)):null;q.subjVia='worksheet';q.sid=sid;
+  if(!rec){const fn=normId(q.file.name.replace(/\.[^.]+$/,''));let best='';for(const k of f.records.keys())if(fn.includes(k)&&k.length>best.length)best=k;if(best){rec=f.records.get(best);q.subjVia='file name'}}
+  q.subj=rec?rec._id:(sid||q.file.name.replace(/\.[^.]+$/,''));
+  return f.fields.filter(x=>x.name!==sf).map(x=>{const v=r[x.name]||{},w=v.value??null,conf=typeof v.confidence==='number'?v.confidence:0,col=f.map[x.name];
     let status,e='';if(col&&rec)e=rec[col]??'';
-    if(empty(w)&&f.required&&conf>=.8)status='MISSING';               // blank where an entry is required: a finding, export or not
+    if(empty(w)&&x.required&&conf>=.8)status='MISSING';               // blank where an entry is required: a finding, export or not
     else if(!col)status='NOT_IN_EXPORT';else if(!rec)status='NO_RECORD';
-    else{const s=same(w,e,f);status=s==='blank'?'BLANK':conf<.8||String(w??'').includes(' | ')?'REVIEW':s?'MATCH':'MISMATCH'}
-    return{q,ws:q.file.name,subject:subj,field:f.name,label:f.label,f,rec,value:w??'',edc:e,column:col||'',status,conf,evidence:x.evidence||'',
-      page:Number.isInteger(x.page)?x.page:f.page||1,box:box(x.box)||f.box}})}
+    else{const s=same(w,e,x);status=s==='blank'?'BLANK':conf<.8||String(w??'').includes(' | ')?'REVIEW':s?'MATCH':'MISMATCH'}
+    return{kind:'row',q,f,ws:q.file.name,type:f.name,subject:q.subj,field:x.name,label:x.label,x,rec,value:w??'',edc:e,column:col||'',status,conf,evidence:v.evidence||'',
+      page:Number.isInteger(v.page)?v.page:x.page||1,box:box(v.box)||x.box}})}
 const tally=rows=>{const c={match:0,mismatch:0,review:0,missing:0,cmp:0};for(const r of rows){if(r.status==='MATCH')c.match++;if(r.status==='MISMATCH')c.mismatch++;if(r.status==='REVIEW')c.review++;if(r.status==='MISSING')c.missing++;
   if(['MATCH','MISMATCH','REVIEW'].includes(r.status)||(r.status==='MISSING'&&r.column&&r.rec))c.cmp++}c.pct=c.cmp?Math.round(1000*c.match/c.cmp)/10:0;return c};
 
+// ---------- cross-checks, judged per subject on the worksheet readings
+function order(v){const s=String(v??'').trim();const d=date(s);if(d)return{k:'d',v:d};const t=time(s);if(t)return{k:'t',v:t};const n=parseFloat(s.replace(/[^0-9.\-]/g,''));return isFinite(n)&&/\d/.test(s)?{k:'n',v:n}:null}
+function allowed(tok,v,x){tok=String(tok).trim();if(tok==='*')return true;if(/^\(blank\)$/i.test(tok))return norm(v,x.type).blank;if(/^\(filled\)$/i.test(tok))return!norm(v,x.type).blank;const s=same(v,tok,x);return s===true||s==='blank'}
+function judge(c,A,B,xa,xb){const av=A?.value??null,bv=B?.value??null;
+  if(c.rel==='same'){const s=same(av,bv,xa);if(s==='blank')return['UNCHECKED','both blank'];return s?['PASS','same value']:['FAIL',`${av??'blank'} vs ${bv??'blank'}`]}
+  if(c.rel==='before'){const a=order(av),b=order(bv);if(!a||!b||a.k!==b.k)return['UNCHECKED','not comparable (blank or different kinds of value)'];
+    return a.v<=b.v?['PASS',`${av} is not after ${bv}`]:['FAIL',`${av} is after ${bv}`]}
+  const row=(c.table||[]).find(r=>allowed(r.a,av,xa));if(!row)return['UNCHECKED',`no rule for A = ${av??'blank'}`];
+  return row.b.some(t=>allowed(t,bv,xb))?['PASS',`${bv??'blank'} is allowed with ${av??'blank'}`]:['FAIL',`with ${av??'blank'} only ${row.b.join(', ')} is allowed; found ${bv??'blank'}`]}
+function crossCheck(){S.cross=[];const subj=new Map();
+  for(const q of S.filled)if(q.read&&q.form){const k=normId(q.subj);if(!subj.has(k))subj.set(k,{id:q.subj,by:{}});const g=subj.get(k);g.by[q.form]??=q}
+  for(const g of subj.values())for(const c of S.checks){const qa=g.by[c.a.f],qb=g.by[c.b.f],{x:xa}=ref(c.a),{x:xb}=ref(c.b);if(!xa||!xb)continue;
+    const A=qa?.read[c.a.field],B=qb?.read[c.b.field];let status,why;
+    if(!qa||!qb){status='UNCHECKED';why=`no ${!qa?byUid(c.a.f)?.name:byUid(c.b.f)?.name} worksheet for this subject`}
+    else if((A&&A.confidence<.8)||(B&&B.confidence<.8)){status='UNCHECKED';why='a reading is less than 80% sure; check the page'}else[status,why]=judge(c,A,B,xa,xb);
+    S.cross.push({kind:'cross',c,subject:g.id,status,why,a:{q:qa,x:xa,f:byUid(c.a.f),r:A},b:{q:qb,x:xb,f:byUid(c.b.f),r:B}})}}
+
 // ---------- results
-const LBL={MISSING:'Missing entry',MISMATCH:'Mismatch',REVIEW:'Review',MATCH:'Match',NO_RECORD:'No record',NOT_IN_EXPORT:'Not in export',BLANK:'Blank on both'};
-const ISSUE=['MISSING','MISMATCH','REVIEW','NO_RECORD'];let filt='problems',shown=[];
-function drawResults(){$('results').hidden=false;const c=tally(S.out);$('score').textContent=c.cmp?c.pct+'%':'–';
+const LBL={MISSING:'Missing entry',MISMATCH:'Mismatch',REVIEW:'Review',MATCH:'Match',NO_RECORD:'No record',NOT_IN_EXPORT:'Not in export',BLANK:'Blank on both',FAIL:'Failed',PASS:'Passed',UNCHECKED:'Not checked'};
+const ISSUE=['MISSING','MISMATCH','REVIEW','NO_RECORD'];let filt='problems',shown=[],crossShown=[];
+function drawResults(){$('results').hidden=false;const c=tally(S.out),cf=S.cross.filter(x=>x.status==='FAIL').length;$('score').textContent=c.cmp?c.pct+'%':'–';
   $('scoreLine').textContent=c.cmp?`${c.match} of ${c.cmp} compared fields agree with the export`:'No fields could be compared with the export';
-  $('missLine').textContent=c.missing?`${c.missing} required ${c.missing>1?'entries were':'entry was'} left blank on the worksheet${c.missing>1?'s':''}.`:'No required entries were left blank.';
-  const n={};for(const r of S.out)n[r.status]=(n[r.status]||0)+1;$('counts').innerHTML=Object.keys(LBL).filter(k=>n[k]).map(k=>`<span class="pill ${k}">${n[k]} ${LBL[k].toLowerCase()}</span>`).join('');
+  $('missLine').textContent=[c.missing?`${c.missing} required ${c.missing>1?'entries were':'entry was'} left blank.`:'No required entries were left blank.',S.cross.length?`${cf} of ${S.cross.length} cross-checks failed.`:''].join(' ');
+  const n={};for(const r of S.out)n[r.status]=(n[r.status]||0)+1;$('counts').innerHTML=Object.keys(LBL).filter(k=>n[k]&&!['PASS','FAIL','UNCHECKED'].includes(k)).map(k=>`<span class="pill ${k}">${n[k]} ${LBL[k].toLowerCase()}</span>`).join('')+(cf?`<span class="pill FAIL">${cf} cross-check${cf>1?'s':''} failed</span>`:'');
   const by=[...new Set(S.out.map(r=>r.ws))];$('perWs').tBodies[0].innerHTML=by.map(w=>{const rs=S.out.filter(r=>r.ws===w),t=tally(rs);
-    return`<tr><td>${esc(w)}</td><td>${esc(rs[0].subject)}</td><td class="num-r">${t.cmp}</td><td class="num-r">${t.match}</td><td class="num-r">${t.mismatch}</td><td class="num-r">${t.review}</td><td class="num-r">${t.missing}</td><td class="num-r">${t.cmp?t.pct+'%':'–'}</td></tr>`}).join('');
-  const order=s=>ISSUE.includes(s)?ISSUE.indexOf(s):9;
+    return`<tr><td>${esc(w)}</td><td>${esc(rs[0].type)}</td><td>${esc(rs[0].subject)}</td><td class="num-r">${t.cmp}</td><td class="num-r">${t.match}</td><td class="num-r">${t.mismatch}</td><td class="num-r">${t.review}</td><td class="num-r">${t.missing}</td><td class="num-r">${t.cmp?t.pct+'%':'–'}</td></tr>`}).join('');
+  $('crossBox').hidden=!S.cross.length;const co={FAIL:0,UNCHECKED:1,PASS:2};crossShown=[...S.cross].sort((a,b)=>co[a.status]-co[b.status]);
+  $('crossRes').tBodies[0].innerHTML=crossShown.map((x,i)=>`<tr><td>${esc(x.subject)}</td><td>${esc(x.c.name)}<div class="small muted">${esc(refName(x.c.a))} ${esc(RELS[x.c.rel])} ${esc(refName(x.c.b))}</div></td>
+    <td>${esc(x.a.r?.value??'blank')}</td><td>${esc(x.b.r?.value??'blank')}</td><td><span class="pill ${x.status}">${LBL[x.status]}</span></td><td class="small">${esc(x.why)}</td>
+    <td>${x.a.q||x.b.q?`<button class="show" data-c="${i}" aria-label="Show both entries for ${esc(x.c.name)}">Show</button>`:''}</td></tr>`).join('');
+  const ord=s=>ISSUE.includes(s)?ISSUE.indexOf(s):9;
   shown=S.out.filter(r=>filt==='all'||(filt==='compared'?['MATCH','MISMATCH','REVIEW'].includes(r.status):ISSUE.includes(r.status)));
-  if(filt==='problems')shown.sort((a,b)=>order(a.status)-order(b.status));
-  $('detail').tBodies[0].innerHTML=shown.length?shown.map((r,i)=>`<tr><td>${esc(r.ws)}</td><td>${esc(r.label)}</td><td>${r.value===''?'<span class="muted">blank</span>':esc(r.value)}</td><td>${esc(r.edc)}</td><td><span class="pill ${r.status}">${LBL[r.status]}</span></td><td class="num-r">${Math.round(r.conf*100)}%</td><td class="small">${esc(r.evidence)}</td><td><button class="show" data-i="${i}" aria-label="Show the worksheet area and export rows for ${esc(r.label)}">Show</button></td></tr>`).join('')
+  if(filt==='problems')shown.sort((a,b)=>ord(a.status)-ord(b.status));
+  $('detail').tBodies[0].innerHTML=shown.length?shown.map((r,i)=>`<tr><td>${esc(r.ws)}<div class="small muted">${esc(r.type)}</div></td><td>${esc(r.label)}</td><td>${r.value===''?'<span class="muted">blank</span>':esc(r.value)}</td><td>${esc(r.edc)}</td><td><span class="pill ${r.status}">${LBL[r.status]}</span></td><td class="num-r">${Math.round(r.conf*100)}%</td><td class="small">${esc(r.evidence)}</td><td><button class="show" data-i="${i}" aria-label="Show the worksheet area and export rows for ${esc(r.label)}">Show</button></td></tr>`).join('')
     :'<tr><td colspan="8" class="muted">Nothing to show here.</td></tr>'}
 $('tabs').onclick=e=>{const f=e.target.dataset.f;if(!f)return;filt=f;[...$('tabs').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===f));drawResults()};
-$('detail').addEventListener('click',e=>{const i=e.target.dataset?.i;if(i!==undefined)openView(+i)});
+$('detail').addEventListener('click',e=>{const i=e.target.dataset?.i;if(i!==undefined)openView(shown,+i)});
+$('crossRes').addEventListener('click',e=>{const i=e.target.dataset?.c;if(i!==undefined)openView(crossShown,+i)});
 
-// ---------- issue viewer: the worksheet area beside the export rows
-let vi=0,lastFocus=null;
-async function openView(i){vi=i;const r=shown[i];if(!r)return;lastFocus=lastFocus||document.activeElement;$('viewer').hidden=false;
-  $('vTitle').textContent=`${r.label} — ${LBL[r.status]}`;$('vPrev').disabled=i<=0;$('vNext').disabled=i>=shown.length-1;
-  $('vFacts').innerHTML=[['Worksheet',r.ws],['Subject',r.subject],['On the worksheet',r.value===''?'blank':r.value],['In the export',r.column?(r.rec?(r.edc===''?'blank':r.edc):'no record for this subject'):'not in the export'],['Reading note',r.evidence||'—'],['Sure',Math.round(r.conf*100)+'%']]
-    .map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
-  // export section
-  const ex=$('vEx');ex.innerHTML='';$('vExNote').textContent='';$('vExHead').textContent=`Export: ${S.file||''}${S.sheet?' — sheet '+S.sheet:''}`;
-  if(!r.rec){$('vExNote').textContent=`No row for subject “${r.subject}” in the export.`}
-  else if(!r.column){$('vExNote').textContent='This field is not matched to an export column (step 2), so only its blank check applies.';showRow(r,null)}
-  else showRow(r,r.column);
-  // worksheet section
-  const c=$('crop'),g=c.getContext('2d');$('vWsHead').textContent=`Worksheet: ${r.ws}, page ${r.page}`;$('vWsNote').textContent='';
-  const img=r.q.imgs?.[r.page-1]||r.q.imgs?.[0];if(!img){$('vWsNote').textContent='Page image not available.';return}
-  const bm=await createImageBitmap(img),W=bm.width,H=bm.height;const b=r.box;
-  let sx=0,sy=0,sw=W,sh=H;if(b){const pw=Math.max(b[2]-b[0],0)*W/100,ph=Math.max(b[3]-b[1],0)*H/100;
-    sw=W;sh=Math.min(H,Math.max(ph+H*.14,H*.18));sx=0;sy=Math.max(0,Math.min(H-sh,b[1]*H/100+ph/2-sh/2))}
-  else $('vWsNote').textContent='Location not known for this field; showing the whole page.';
-  c.width=Math.round(sw);c.height=Math.round(sh);g.drawImage(bm,sx,sy,sw,sh,0,0,sw,sh);
-  if(b){g.lineWidth=Math.max(3,sw/300);g.strokeStyle='#c1121f';g.strokeRect(b[0]*W/100-sx-4,b[1]*H/100-sy-4,(b[2]-b[0])*W/100+8,(b[3]-b[1])*H/100+8);$('vWsNote').textContent='Red box: where the entry was read. Positions are approximate.'}
-  $('vClose').focus()}
-function showRow(r,col){const ex=$('vEx'),L=$('layout').value==='long',sc=$('subjCol').value;
-  if(L){const fc=$('fieldCol').value,vc=$('valueCol').value,form=$('formCol').value;const rows=col?[r.rec._rows?.[col]].filter(Boolean):[];
-    const all=S.rows.filter(x=>normId(x[sc])===normId(r.rec._id)&&(!form||!$('formVal').value||x[form]===$('formVal').value));
-    const pick=rows.length?all.filter(x=>Math.abs(x.__row-rows[0].__row)<=3):all.slice(0,6);const head=['Row',...S.cols];
-    ex.innerHTML=`<thead><tr>${head.map(h=>`<th class="${h===vc?'hit':''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${pick.map(x=>`<tr>${head.map(h=>`<td class="${x===rows[0]&&(h===vc||h===fc)?'hit':''}">${esc(h==='Row'?x.__row:x[h])}</td>`).join('')}</tr>`).join('')}</tbody>`;
-    if(col&&!rows.length)$('vExNote').textContent=`No “${col}” row for this subject.`;else if(rows.length)$('vExNote').textContent=`Sheet row ${rows[0].__row}, highlighted.`}
-  else{const row=r.rec._row,i=col?S.cols.indexOf(col):-1,keep=[sc,...(i<0?S.cols.filter(c=>c!==sc).slice(0,4):S.cols.slice(Math.max(0,i-2),i+3).filter(c=>c!==sc))];
+// ---------- issue viewer: the worksheet area beside the export rows, or beside the linked entry
+let vl=[],vi=0,lastFocus=null;
+async function crop(c,q,page,b,note){const g=c.getContext('2d');note.textContent='';const img=q?.imgs?.[page-1]||q?.imgs?.[0];
+  if(!img){c.width=c.height=10;g.clearRect(0,0,10,10);note.textContent='Page image not available.';return}
+  const bm=await createImageBitmap(img),W=bm.width,H=bm.height;let sy=0,sh=H;
+  if(b){const ph=Math.max(b[3]-b[1],0)*H/100;sh=Math.min(H,Math.max(ph+H*.14,H*.18));sy=Math.max(0,Math.min(H-sh,b[1]*H/100+ph/2-sh/2))}
+  else note.textContent='Location not known for this entry; showing the whole page.';
+  c.width=W;c.height=Math.round(sh);g.drawImage(bm,0,sy,W,sh,0,0,W,sh);   // full width so the printed label stays in view
+  if(b){g.lineWidth=Math.max(3,W/300);g.strokeStyle='#c1121f';g.strokeRect(b[0]*W/100-4,b[1]*H/100-sy-4,(b[2]-b[0])*W/100+8,(b[3]-b[1])*H/100+8);note.textContent='Red box: where the entry was read. Positions are approximate.'}}
+async function openView(list,i){vl=list;vi=i;const r=list[i];if(!r)return;lastFocus=lastFocus||document.activeElement;$('viewer').hidden=false;$('vPrev').disabled=i<=0;$('vNext').disabled=i>=list.length-1;
+  const facts=a=>{$('vFacts').innerHTML=a.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')};
+  if(r.kind==='cross'){$('vTitle').textContent=`${r.c.name} — ${LBL[r.status]}`;$('vGrid').classList.add('two');$('vExBox').hidden=true;$('crop2').hidden=false;
+    facts([['Subject',r.subject],['Rule',`${refName(r.c.a)} ${RELS[r.c.rel]} ${refName(r.c.b)}`],['Entry A',r.a.r?.value??'blank'],['Entry B',r.b.r?.value??'blank'],['Result',r.why]]);
+    $('vWsHead').textContent=`A — ${r.a.f?.name}: ${r.a.x.label}${r.a.q?` (${r.a.q.file.name})`:''}`;$('vExHead').textContent=`B — ${r.b.f?.name}: ${r.b.x.label}${r.b.q?` (${r.b.q.file.name})`:''}`;
+    const pg=(s,x)=>Number.isInteger(s?.page)?s.page:x.page||1;
+    await crop($('crop'),r.a.q,pg(r.a.r,r.a.x),box(r.a.r?.box)||r.a.x.box,$('vWsNote'));await crop($('crop2'),r.b.q,pg(r.b.r,r.b.x),box(r.b.r?.box)||r.b.x.box,$('vExNote'));$('vClose').focus();return}
+  $('vGrid').classList.remove('two');$('vExBox').hidden=false;$('crop2').hidden=true;$('vTitle').textContent=`${r.label} — ${LBL[r.status]}`;
+  facts([['Worksheet',`${r.ws} (${r.type})`],['Subject',r.subject],['On the worksheet',r.value===''?'blank':r.value],['In the export',r.column?(r.rec?(r.edc===''?'blank':r.edc):'no record for this subject'):'not in the export'],['Reading note',r.evidence||'—'],['Sure',Math.round(r.conf*100)+'%']]);
+  const ex=$('vEx');ex.innerHTML='';$('vExNote').textContent='';const e=r.f.exp;$('vExHead').textContent=e?`Export: ${e.file}${e.sheet?' — sheet '+e.sheet:''}`:'Export';
+  if(!r.rec)$('vExNote').textContent=e?`No row for subject “${r.subject}” in the export.`:'No export loaded for this worksheet type.';
+  else{if(!r.column)$('vExNote').textContent='This field is not matched to an export column (step 2), so only its blank check applies.';showRow(r,r.column||null)}
+  $('vWsHead').textContent=`Worksheet: ${r.ws}, page ${r.page}`;await crop($('crop'),r.q,r.page,r.box,$('vWsNote'));$('vClose').focus()}
+function showRow(r,col){const ex=$('vEx'),f=r.f,e=f.exp,sc=e.subjCol;
+  if(e.layout==='long'){const hit=col?r.rec._rows?.[col]:null;
+    const all=f.rows.filter(x=>normId(x[sc])===normId(r.rec._id)&&(!e.formCol||!e.formVal||x[e.formCol]===e.formVal));
+    const pick=hit?all.filter(x=>Math.abs(x.__row-hit.__row)<=3):all.slice(0,6);const head=['Row',...f.cols];
+    ex.innerHTML=`<thead><tr>${head.map(h=>`<th class="${h===e.valueCol?'hit':''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${pick.map(x=>`<tr>${head.map(h=>`<td class="${x===hit&&(h===e.valueCol||h===e.fieldCol)?'hit':''}">${esc(h==='Row'?x.__row:x[h])}</td>`).join('')}</tr>`).join('')}</tbody>`;
+    if(col&&!hit)$('vExNote').textContent=`No “${col}” row for this subject.`;else if(hit)$('vExNote').textContent=`Sheet row ${hit.__row}, highlighted.`}
+  else{const row=r.rec._row,i=col?f.cols.indexOf(col):-1,keep=[sc,...(i<0?f.cols.filter(c=>c!==sc).slice(0,4):f.cols.slice(Math.max(0,i-2),i+3).filter(c=>c!==sc))];
     ex.innerHTML=`<thead><tr><th>Row</th>${keep.map(h=>`<th class="${h===col?'hit':''}">${esc(h)}</th>`).join('')}</tr></thead><tbody><tr><td>${esc(row.__row)}</td>${keep.map(h=>`<td class="${h===col?'hit':''}">${esc(row[h])}</td>`).join('')}</tr></tbody>`;
-    $('vExNote').textContent=`Sheet row ${row.__row}${col?`, column “${col}” highlighted, with its neighbours`:''}.`}}
+    if(col)$('vExNote').textContent=`Sheet row ${row.__row}, column “${col}” highlighted, with its neighbours.`}}
 function closeView(){$('viewer').hidden=true;lastFocus?.focus?.();lastFocus=null}
-$('vClose').onclick=closeView;$('vPrev').onclick=()=>openView(vi-1);$('vNext').onclick=()=>openView(vi+1);
+$('vClose').onclick=closeView;$('vPrev').onclick=()=>openView(vl,vi-1);$('vNext').onclick=()=>openView(vl,vi+1);
 $('viewer').addEventListener('click',e=>{if(e.target.id==='viewer')closeView()});
-document.addEventListener('keydown',e=>{if($('viewer').hidden)return;if(e.key==='Escape')closeView();if(e.key==='ArrowLeft'&&vi>0)openView(vi-1);if(e.key==='ArrowRight'&&vi<shown.length-1)openView(vi+1)});
+document.addEventListener('keydown',e=>{if($('viewer').hidden)return;if(e.key==='Escape')closeView();if(e.key==='ArrowLeft'&&vi>0)openView(vl,vi-1);if(e.key==='ArrowRight'&&vi<vl.length-1)openView(vl,vi+1)});
 
 // ---------- downloads
-const HEAD=['Worksheet','Subject','Field','Label','On worksheet','In export','Export column','Status','Confidence','Reading note','Page','Box (% x0,y0,x1,y1)'];
-const table=()=>[HEAD,...S.out.map(r=>[r.ws,r.subject,r.field,r.label,r.value,r.edc,r.column,LBL[r.status],Math.round(r.conf*100)/100,r.evidence,r.page,r.box?r.box.join(','):''])];
+const HEAD=['Worksheet','Type','Subject','Field','Label','On worksheet','In export','Export column','Status','Confidence','Reading note','Page','Box (% x0,y0,x1,y1)'];
+const table=()=>[HEAD,...S.out.map(r=>[r.ws,r.type,r.subject,r.field,r.label,r.value,r.edc,r.column,LBL[r.status],Math.round(r.conf*100)/100,r.evidence,r.page,r.box?r.box.join(','):''])];
+const crossTable=()=>[['Subject','Check','Entry A','Rule','Entry B','A value','B value','Result','Why'],...S.cross.map(x=>[x.subject,x.c.name,refName(x.c.a),RELS[x.c.rel],refName(x.c.b),x.a.r?.value??'',x.b.r?.value??'',LBL[x.status],x.why])];
 async function save(name,data){if(downloads){try{await downloads.save({filename:name,data});say('m4','Saved.')}catch(e){say('m4',e?.code==='declined'?'Download cancelled.':'This view cannot save files; use Copy summary.',e?.code!=='declined')}return}
   const a=document.createElement('a');a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type:'text/csv'}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);say('m4','Saved.')}
-$('dlCsv').onclick=()=>save('worksheet-review.csv',table().map(r=>r.map(v=>/[",\n]/.test(String(v))?'"'+String(v).replace(/"/g,'""')+'"':v).join(',')).join('\r\n'));
+const csv=rows=>rows.map(r=>r.map(v=>/[",\n]/.test(String(v))?'"'+String(v).replace(/"/g,'""')+'"':v).join(',')).join('\r\n');
+$('dlCsv').onclick=()=>save('worksheet-review.csv',csv(table())+(S.cross.length?'\r\n\r\n'+csv(crossTable()):''));
 $('dlXlsx').onclick=()=>{const wb=XLSX.utils.book_new(),c=tally(S.out);
-  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Worksheet','Subject','Compared','Match','Mismatch','Review','Missing entries','Agreement %'],...[...new Set(S.out.map(r=>r.ws))].map(w=>{const rs=S.out.filter(r=>r.ws===w),t=tally(rs);return[w,rs[0].subject,t.cmp,t.match,t.mismatch,t.review,t.missing,t.pct]}),[],['Total','',c.cmp,c.match,c.mismatch,c.review,c.missing,c.pct]]),'Summary');
-  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(table()),'Review');save('worksheet-review.xlsx',new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})]))};
-$('copySum').onclick=async()=>{const c=tally(S.out);const t=[`Worksheet review: ${c.pct}% agreement (${c.match} of ${c.cmp} compared fields; ${c.mismatch} mismatch, ${c.review} to review); ${c.missing} required entries blank`,
-  ...S.out.filter(r=>['MISSING','MISMATCH','REVIEW'].includes(r.status)).map(r=>`- ${r.ws} / ${r.label}: worksheet "${r.value||'blank'}" vs export "${r.column?r.edc:'(not in export)'}" (${LBL[r.status]})`)].join('\n');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Worksheet','Type','Subject','Compared','Match','Mismatch','Review','Missing entries','Agreement %'],...[...new Set(S.out.map(r=>r.ws))].map(w=>{const rs=S.out.filter(r=>r.ws===w),t=tally(rs);return[w,rs[0].type,rs[0].subject,t.cmp,t.match,t.mismatch,t.review,t.missing,t.pct]}),[],['Total','','',c.cmp,c.match,c.mismatch,c.review,c.missing,c.pct]]),'Summary');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(table()),'Review');if(S.cross.length)XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(crossTable()),'Cross-checks');
+  save('worksheet-review.xlsx',new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})]))};
+$('copySum').onclick=async()=>{const c=tally(S.out),cf=S.cross.filter(x=>x.status==='FAIL');const t=[`Worksheet review: ${c.pct}% agreement (${c.match} of ${c.cmp} compared fields; ${c.mismatch} mismatch, ${c.review} to review); ${c.missing} required entries blank; ${cf.length} cross-checks failed`,
+  ...S.out.filter(r=>['MISSING','MISMATCH','REVIEW'].includes(r.status)).map(r=>`- ${r.ws} / ${r.label}: worksheet "${r.value||'blank'}" vs export "${r.column?r.edc:'(not in export)'}" (${LBL[r.status]})`),
+  ...cf.map(x=>`- ${x.subject} / ${x.c.name}: ${x.why}`)].join('\n');
   try{await navigator.clipboard.writeText(t);say('m4','Summary copied.')}catch{say('m4','Copy was blocked by the browser.',true)}};
 
 // ---------- readiness, demo, connection
-function ready(){const ok=!!mode;$('readFields').disabled=!ok||!S.blank.length;$('matchCols').disabled=!ok||!S.fields.length||!S.columns.length;
-  $('review').disabled=!ok||!S.fields.length||!S.filled.length||!!ctl}
+function ready(){const ok=!!mode,f=F();$('readFields').disabled=!ok||!f.blank.length||f.busy;$('matchCols').disabled=!ok||!f.fields.length||!f.columns.length||f.busy;
+  $('addCheck').disabled=!allFields().length;$('suggest').disabled=!ok||!allFields().length||suggesting;
+  $('review').disabled=!ok||!S.filled.some(q=>q.form&&byUid(q.form)?.fields.length)||!!ctl}
 $('demo').onclick=async()=>{const b=$('demo');b.disabled=true;try{const get=async(p,t)=>{const r=await fetch(p);if(!r.ok)throw new Error('Demo file missing: '+p);return new File([await r.blob()],p.split('/').pop(),{type:t})};
-  await setBlank([await get('demo/blank-gram-stain.png','image/png')]);await setExport([await get('demo/edc-listing-gram-stain.csv','text/csv')]);
-  S.filled=[];await setFilled(await Promise.all([1,2,3].map(n=>get(`demo/DEMO-000${n}-gram-stain.png`,'image/png'))));
-  say('m3','Demo worksheets loaded. Check the fields and column matches above, then press Review worksheets.');$('s1').scrollIntoView({behavior:'smooth'})}catch(e){say('m1',why(e),true)}finally{b.disabled=false}};
+  S.forms=[newForm('Gram stain'),newForm('Assay run')];S.checks=[];S.filled=[];S.cur=0;drawAll();
+  const [g,a]=S.forms,jobs=[];
+  for(const [f,slug] of [[g,'gram-stain'],[a,'assay-run']]){const blank=await get(`demo/blank-${slug}.png`,'image/png'),exp=await get(`demo/edc-listing-${slug}.csv`,'text/csv');
+    await setExport([exp],f);jobs.push(setBlank([blank],f))}
+  await setFilled(await Promise.all([1,2,3].flatMap(n=>['gram-stain','assay-run'].map(s=>get(`demo/DEMO-000${n}-${s}.png`,'image/png')))));
+  say('m3','Demo worksheets loaded. Check the fields, column matches and cross-checks above, then press Review worksheets.');$('s1').scrollIntoView({behavior:'smooth'});
+  await Promise.all(jobs);drawAll()}catch(e){say('m1',why(e),true)}finally{b.disabled=false}};
+drawAll();
 (async()=>{
   if(window.claude?.use){downloads=await claude.use('downloads').catch(()=>null);if(!downloads)$('dlCsv').hidden=$('dlXlsx').hidden=true;
     sample=await claude.use('sample').catch(()=>null);const l=sample?await sample.limits().catch(()=>null):null;
