@@ -42,12 +42,31 @@ The pipeline above knows two demo forms. The generic reviewer works on any paper
 
 1. **Blank worksheet → field list.** The printed text is read first: from the PDF's text layer, or by OCR for a scan (Tesseract; in the browser it runs locally in the page). Claude then defines every field from the page images, using that text for exact labels and options. Everything is defined up front; you delete or correct what is wrong and keep it as a template.
 2. **Export → field map.** Columns of a CSV or Excel export (wide: a column per field, or long: a row per value) are matched to the worksheet's fields: by name similarity offline, or proposed by Claude. You confirm the map.
-3. **Filled worksheets → review.** Each filled form is read, matched to its subject's record, and every field is marked Match, Mismatch, Review (low-confidence reading) or Not in export. Score = agreeing fields ÷ fields present on both sides.
+3. **Filled worksheets → review.** Each filled form is read and matched to its subject's record. Agreement = agreeing fields ÷ fields compared with the export. Every field gets a status:
+   - **Missing entry**: a required entry left blank on the worksheet. Flagged whether or not the export has that field, because a blank on the source document is a finding on its own. Comments, "other (specify)" lines and conditional entries are optional; the Required column in step 1 changes this per field.
+   - **Mismatch**, **Review** (reading under 80% sure), **Match**, **Not in export**, **No record**.
 
-Two ways to run it:
+   In the browser, each issue opens beside its sources: the worksheet area where the entry is (cropped from the page, with the entry boxed) and the export row and column it was compared with (sheet row number, neighbouring columns).
 
-- **In the browser:** [`web/index.html`](web/index.html) is a single page that runs as a Claude artifact. Run `scripts/fetch_web_ocr.sh` once to fetch its OCR files (tesseract.js, kept out of git for size). The viewer's own Claude account reads the pages; files never leave their browser otherwise. "Load the demo files" uses the made-up Gram stain set in `web/demo/`.
-- **From Python:**
+### Run the browser reviewer
+
+`web/index.html` is one page with no build step. It works three ways:
+
+| Where | How Claude is reached | Who pays |
+|---|---|---|
+| `cwqc-web` on your computer | through a small local server; the key stays in `.env` and never reaches the page | your key |
+| Any static host (GitHub Pages, a file share) | the visitor pastes their own API key; kept in that tab only, sent only to api.anthropic.com | the visitor |
+| As a Claude artifact | the viewer's own Claude account | the viewer |
+
+```bash
+pip install -e .
+bash scripts/fetch_web_ocr.sh      # once: OCR files for offline use (else they load from a CDN)
+cwqc-web                           # http://127.0.0.1:8765 ; reads ANTHROPIC_API_KEY from .env
+```
+
+The local server listens on 127.0.0.1 only and refuses requests from other web pages, so a site you visit cannot spend your key. To publish the page on GitHub Pages: Settings → Pages → Source "GitHub Actions", then run the `pages` workflow. "Load the demo files" uses the made-up Gram stain set in `web/demo/`.
+
+### Run it from Python
 
 ```bash
 python -m cwqc.review template data/synthetic/blank/gram_stain.pdf --form GRAM   # step 1
@@ -55,6 +74,8 @@ python -m cwqc.review map data/synthetic/edc_listing_gram_stain.csv --form GRAM 
 python -m cwqc.review run data/synthetic/edc_listing_gram_stain.csv \
        GRAM=data/synthetic/DEMO-0003/gram_stain.pdf --out out/review.xlsx       # step 3
 ```
+
+The review workbook lists missing entries first, then mismatches and readings to check.
 
 `data/synthetic/blank/` holds the blank forms and `data/synthetic/edc_listing_*.csv` a wide, EDC-style listing of the same made-up data (dates as DD-Mon-YYYY, checkboxes as Yes/No), so the reviewer has to normalize formats the way it would on a real export. DEMO-0003's white-cell count differs between worksheet (2+) and export (3+): the reviewer should flag exactly that.
 

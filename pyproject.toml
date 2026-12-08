@@ -25,6 +25,7 @@ dev = ["pytest>=8"]
 [project.scripts]
 cwqc = "cwqc.cli:entry"
 cwqc-ast = "cwqc.susceptibility.__main__:main"
+cwqc-web = "cwqc.web:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
