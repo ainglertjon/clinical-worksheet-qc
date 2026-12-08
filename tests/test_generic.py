@@ -137,3 +137,27 @@ def test_printed_text_from_pdf_text_layer():
     text, source = T.printed_text(ROOT / "data" / "synthetic" / "blank" / "gram_stain.pdf", ocr=False)
     assert source == "the PDF text"
     assert "p1 (" in text and "Specimen ID" in text and "White blood cells" in text
+
+
+def test_blank_required_entry_is_missing_even_without_export_column(tmp_path, monkeypatch):
+    monkeypatch.setattr(S, "LIBRARY", tmp_path)
+    monkeypatch.setattr(M, "MAPS", tmp_path / "maps")
+    S.load_schema.cache_clear()
+    S.save_form("MISS", {"title": "t", "pages": 1, "fields": [
+        {"name": "specimen_id", "label": "ID", "type": "text", "page": 1},
+        {"name": "reader", "label": "Read by", "type": "initials", "page": 1},           # not in export
+        {"name": "count", "label": "Count", "type": "number", "page": 1},                # in export
+        {"name": "comments", "label": "Comments", "type": "text", "page": 1},            # optional
+        {"name": "tech", "label": "Tech", "type": "initials", "page": 1, "required": False}]})
+    x = tmp_path / "e.csv"
+    x.write_text("Subject,Count\nDEMO-0001,12\n")
+    ex = E.load(x)
+    M.save("MISS", ex.forms()[0], [{"field": "count", "column": "Count"}], "Subject")
+    rows = R.review_one(None, "MISS", ex, subject="DEMO-0001",
+                        mock_values={"specimen_id": "DEMO-0001", "reader": None, "count": None, "comments": None, "tech": ""})
+    st = {r.field: r.status for r in rows}
+    assert st["reader"] == "MISSING" and st["count"] == "MISSING"
+    assert st["comments"] == "NOT_IN_EDC" and st["tech"] == "NOT_IN_EDC"
+    sc = R.score(rows)
+    assert sc["missing"] == 2 and sc["compared"] == 1 and sc["match"] == 0
+    S.load_schema.cache_clear()
