@@ -46,6 +46,8 @@ The pipeline above knows two demo forms. The generic reviewer works on any paper
    - **Missing entry**: a required entry left blank on the worksheet. Flagged whether or not the export has that field, because a blank on the source document is a finding on its own. Comments, "other (specify)" lines and conditional entries are optional; the Required column in step 1 changes this per field.
    - **Mismatch**, **Review** (reading under 80% sure), **Match**, **Not in export**, **No record**.
 
+4. **Cross-checks.** Entries that must agree, on one worksheet or across worksheet types for the same subject, are linked with a rule: **same** (workflow type on every form), **before** (prep start on or before plating), or **allowed pairs** (a Gram stain quantity against the culture plate quantity; "if no organisms were seen, morphology is N/A"). Claude suggests them when fields are defined; you edit, add or remove them. They are judged on the worksheet readings, per subject, and a reading under 80% sure leaves a check "not checked" rather than passed.
+
    In the browser, each issue opens beside its sources: the worksheet area where the entry is (cropped from the page, with the entry boxed) and the export row and column it was compared with (sheet row number, neighbouring columns).
 
 ### Run the browser reviewer
@@ -64,7 +66,7 @@ bash scripts/fetch_web_ocr.sh      # once: OCR files for offline use (else they 
 cwqc-web                           # http://127.0.0.1:8765 ; reads ANTHROPIC_API_KEY from .env
 ```
 
-The local server listens on 127.0.0.1 only and refuses requests from other web pages, so a site you visit cannot spend your key. To publish the page on GitHub Pages: Settings → Pages → Source "GitHub Actions", then run the `pages` workflow. "Load the demo files" uses the made-up Gram stain set in `web/demo/`.
+The local server listens on 127.0.0.1 only and refuses requests from other web pages, so a site you visit cannot spend your key. To publish the page on GitHub Pages: Settings → Pages → Source "GitHub Actions", then run the `pages` workflow. "Load the demo files" loads two made-up worksheet types (Gram stain, assay run) for three specimens from `web/demo/`; DEMO-0003's workflow type differs between its two forms, which the cross-check catches.
 
 ### Run it from Python
 
@@ -75,7 +77,14 @@ python -m cwqc.review run data/synthetic/edc_listing_gram_stain.csv \
        GRAM=data/synthetic/DEMO-0003/gram_stain.pdf --out out/review.xlsx       # step 3
 ```
 
-The review workbook lists missing entries first, then mismatches and readings to check.
+The review workbook lists missing entries first, then mismatches and readings to check. Add `--checks checks.json` to `run` for a Cross-checks sheet; the file is a list of checks, or a setup copied from the browser page:
+
+```json
+[{"name": "Workflow type matches", "a": {"form": "GRAM", "field": "workflow_type"},
+  "rel": "same", "b": {"form": "ASSAY", "field": "workflow_type"}},
+ {"name": "Gram stain vs culture", "a": {"form": "GRAM", "field": "org1_quantity"}, "rel": "map",
+  "b": {"form": "CX", "field": "iso_a_count"}, "table": [{"a": "1+", "b": ["Rare", "Few"]}, {"a": "4+", "b": ["Moderate", "Heavy"]}]}]
+```
 
 `data/synthetic/blank/` holds the blank forms and `data/synthetic/edc_listing_*.csv` a wide, EDC-style listing of the same made-up data (dates as DD-Mon-YYYY, checkboxes as Yes/No), so the reviewer has to normalize formats the way it would on a real export. DEMO-0003's white-cell count differs between worksheet (2+) and export (3+): the reviewer should flag exactly that.
 
