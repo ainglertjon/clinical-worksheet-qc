@@ -36,6 +36,28 @@ The key is read from `ANTHROPIC_API_KEY`. Either put it in a `.env` file in the 
 
 No key? The susceptibility module ships with the Claude responses from a recorded run, so `cwqc-ast ... --replay` reproduces real model output offline (see below).
 
+## Review any worksheet: the generic reviewer
+
+The pipeline above knows two demo forms. The generic reviewer works on any paper form and any export, in three steps:
+
+1. **Blank worksheet → field list.** The printed text is read first: from the PDF's text layer, or by OCR for a scan (Tesseract; in the browser it runs locally in the page). Claude then defines every field from the page images, using that text for exact labels and options. Everything is defined up front; you delete or correct what is wrong and keep it as a template.
+2. **Export → field map.** Columns of a CSV or Excel export (wide: a column per field, or long: a row per value) are matched to the worksheet's fields: by name similarity offline, or proposed by Claude. You confirm the map.
+3. **Filled worksheets → review.** Each filled form is read, matched to its subject's record, and every field is marked Match, Mismatch, Review (low-confidence reading) or Not in export. Score = agreeing fields ÷ fields present on both sides.
+
+Two ways to run it:
+
+- **In the browser:** [`web/index.html`](web/index.html) is a single page that runs as a Claude artifact. Run `scripts/fetch_web_ocr.sh` once to fetch its OCR files (tesseract.js, kept out of git for size). The viewer's own Claude account reads the pages; files never leave their browser otherwise. "Load the demo files" uses the made-up Gram stain set in `web/demo/`.
+- **From Python:**
+
+```bash
+python -m cwqc.review template data/synthetic/blank/gram_stain.pdf --form GRAM   # step 1
+python -m cwqc.review map data/synthetic/edc_listing_gram_stain.csv --form GRAM  # step 2 (--offline: no API)
+python -m cwqc.review run data/synthetic/edc_listing_gram_stain.csv \
+       GRAM=data/synthetic/DEMO-0003/gram_stain.pdf --out out/review.xlsx       # step 3
+```
+
+`data/synthetic/blank/` holds the blank forms and `data/synthetic/edc_listing_*.csv` a wide, EDC-style listing of the same made-up data (dates as DD-Mon-YYYY, checkboxes as Yes/No), so the reviewer has to normalize formats the way it would on a real export. DEMO-0003's white-cell count differs between worksheet (2+) and export (3+): the reviewer should flag exactly that.
+
 ## Demo specimens
 
 | Specimen | What it tests | Expected outcome |
@@ -125,6 +147,9 @@ python -m cwqc.susceptibility.synth.generate     # rebuild the data (uses locall
 If `cwqc-ast` isn't found (pip's Scripts folder isn't on PATH), use `python -m cwqc.susceptibility` instead.
 
 ## Repository layout
+
+`web/` holds the browser version of the generic reviewer and its demo files; `src/cwqc/template.py`, `export.py`, `mapping.py` and `review.py` are the generic reviewer in Python.
+
 
 ```
 config/worksheet_schema.json   field definitions (single source of truth)
