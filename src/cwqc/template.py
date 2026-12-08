@@ -31,6 +31,9 @@ List every place a person writes, circles or checks something, in reading order,
 - Names: short snake_case, unique. Labels: the printed wording.
 - Include the header ID field (specimen/subject number) as specimen_id.
 - Also add one "notes" text field per page for free-text corrections written anywhere.
+- For each field give "required" (false when a blank is acceptable: comments/notes, "other
+  (specify)" lines, entries that apply only under a condition) and "box", where the entry is
+  written, as [x0, y0, x1, y1] in % of the page; printed-text positions help place it.
 - Define everything; the user removes what they do not need. Do not skip initials, dates,
   times, N/A boxes or comment lines because they seem minor.
 - If printed text from the page is given, use it for the exact spelling of labels and options;
@@ -79,6 +82,11 @@ def _tool():
             "options": {"type": "array", "items": {"type": "string"}},
             "mark": {"type": "string", "enum": ["circle", "check"]},
             "page": {"type": "integer"},
+            "required": {"type": "boolean",
+                         "description": "false when a blank is acceptable: free-text comments/notes, 'other (specify)' "
+                                        "lines, entries that apply only under a condition"},
+            "box": {"type": "array", "items": {"type": "number"},
+                    "description": "where the entry is written: [x0, y0, x1, y1] in % of page width/height"},
         },
         "required": ["name", "label", "type", "page"],
     }
@@ -145,6 +153,11 @@ def clean(raw: dict, pages: int) -> tuple[dict, list[str]]:
             t, opts = "text", []
         page = f.get("page") if isinstance(f.get("page"), int) and 1 <= f.get("page") <= pages else 1
         g = {"name": name, "label": str(f.get("label") or name), "type": t, "page": page}
+        if isinstance(f.get("required"), bool):
+            g["required"] = f["required"]
+        b = f.get("box")
+        if isinstance(b, list) and len(b) == 4 and all(isinstance(v, (int, float)) for v in b):
+            g["box"] = [round(max(0.0, min(100.0, float(v))), 1) for v in b]
         if opts and t in ("choice", "multi"):
             g["options"] = opts
             g["mark"] = f.get("mark") if f.get("mark") in ("circle", "check") else "check"

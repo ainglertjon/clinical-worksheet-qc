@@ -89,7 +89,7 @@ class Row:
     edc: str | None
     column: str | None
     confidence: float
-    status: str  # MATCH | MISMATCH | REVIEW | NOT_IN_EDC | NO_RECORD
+    status: str  # MATCH | MISMATCH | REVIEW | MISSING | NOT_IN_EDC | NO_RECORD
     evidence: str
 
 
@@ -113,6 +113,21 @@ def edc_value(rec: dict, m: dict):
     return v
 
 
+OPTIONAL_NAME = re.compile(r"(^|_)(notes?|comments?|remarks?|other|specify)(_|$)")
+
+
+def required(f: dict) -> bool:
+    """Whether a blank entry is a finding. The template's "required" wins; otherwise free-text
+    notes/comments, "other (specify)" lines and checkboxes (blank = unchecked) are optional."""
+    if "required" in f:
+        return bool(f["required"])
+    return f["type"] != "checkbox" and not OPTIONAL_NAME.search(f["name"])
+
+
+def blank(v) -> bool:
+    return v is None or str(v).strip() == ""
+
+
 def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_values=None) -> list[Row]:
     mp = M.load(form_id)
     if mp is None:
@@ -130,12 +145,15 @@ def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_value
         r = e.fields.get(f["name"]) or X.FieldReading(None, 0.0, "not read")
         m = maps.get(f["name"])
         col = None if m is None else (m.get("column") or " | ".join(m["columns"]))
-        if m is None:
+        edc = edc_value(rec, m) if (m is not None and rec is not None) else None
+        if blank(r.value) and required(f) and not r.needs_review:
+            # Nothing written where an entry is required: a finding whether or not the export has it.
+            status = "MISSING"
+        elif m is None:
             status, edc = "NOT_IN_EDC", None
         elif rec is None:
             status, edc = "NO_RECORD", None
         else:
-            edc = edc_value(rec, m)
             if r.needs_review:
                 status = "REVIEW"
             else:
@@ -146,7 +164,10 @@ def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_value
 
 
 def score(rows):
-    compared = [r for r in rows if r.status in ("MATCH", "MISMATCH", "REVIEW")]
+    """Agreement = matches / fields compared with the export (a blank entry the export has
+    counts as compared and not matching). Missing = required entries left blank, export or not."""
+    compared = [r for r in rows if r.status in ("MATCH", "MISMATCH", "REVIEW")
+                or (r.status == "MISSING" and r.column)]
     match = sum(r.status == "MATCH" for r in compared)
     return {
         "fields_read": len(rows),
@@ -154,6 +175,7 @@ def score(rows):
         "match": match,
         "mismatch": sum(r.status == "MISMATCH" for r in compared),
         "review": sum(r.status == "REVIEW" for r in compared),
+        "missing": sum(r.status == "MISSING" for r in rows),
         "score": round(100 * match / len(compared), 1) if compared else None,
     }
 
@@ -162,26 +184,30 @@ def write_workbook(rows, out):
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
 
-    fills = {"MATCH": "E2EFDA", "MISMATCH": "F8CBAD", "REVIEW": "FFE699", "NOT_IN_EDC": "D9D9D9", "NO_RECORD": "D9D9D9"}
+    fills = {"MATCH": "E2EFDA", "MISMATCH": "F8CBAD", "REVIEW": "FFE699", "MISSING": "F4B183",
+             "NOT_IN_EDC": "D9D9D9", "NO_RECORD": "D9D9D9"}
     wb = Workbook()
     s = wb.active
     s.title = "Summary"
-    s.append(["Sample", "Worksheet", "Fields read", "Compared with EDC", "Match", "Mismatch", "Needs review", "Score %"])
+    s.append(["Sample", "Worksheet", "Fields read", "Compared with EDC", "Match", "Mismatch", "Needs review",
+              "Missing entries", "Score %"])
     groups = {}
     for r in rows:
         groups.setdefault((r.sample, r.form), []).append(r)
     for (sid, form), rs in groups.items():
         sc = score(rs)
-        s.append([sid, form, sc["fields_read"], sc["compared"], sc["match"], sc["mismatch"], sc["review"], sc["score"]])
+        s.append([sid, form, sc["fields_read"], sc["compared"], sc["match"], sc["mismatch"], sc["review"],
+                  sc["missing"], sc["score"]])
     total = score(rows)
     s.append([])
-    s.append(["TOTAL", "", total["fields_read"], total["compared"], total["match"], total["mismatch"], total["review"], total["score"]])
+    s.append(["TOTAL", "", total["fields_read"], total["compared"], total["match"], total["mismatch"], total["review"],
+              total["missing"], total["score"]])
     for c in s[1]:
         c.font = Font(bold=True)
     d = wb.create_sheet("Review")
     d.append(["Sample", "Worksheet", "Field", "Label", "Worksheet value", "EDC value", "EDC column",
               "Confidence", "Status", "Evidence"])
-    order = {"MISMATCH": 0, "REVIEW": 1, "MATCH": 2, "NO_RECORD": 3, "NOT_IN_EDC": 4}
+    order = {"MISSING": 0, "MISMATCH": 1, "REVIEW": 2, "MATCH": 3, "NO_RECORD": 4, "NOT_IN_EDC": 5}
     for r in sorted(rows, key=lambda r: (order[r.status], r.sample, r.form)):
         d.append([r.sample, r.form, r.field, r.label, r.worksheet, r.edc, r.column, r.confidence, r.status, r.evidence])
         d.cell(d.max_row, 9).fill = PatternFill("solid", fgColor=fills[r.status])
