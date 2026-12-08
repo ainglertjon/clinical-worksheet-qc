@@ -131,3 +131,9 @@ def test_model_mapping_is_cleaned(tmp_path):
 ])
 def test_same(a, b, t, ok):
     assert R.same(a, b, t) is ok
+
+
+def test_printed_text_from_pdf_text_layer():
+    text, source = T.printed_text(ROOT / "data" / "synthetic" / "blank" / "gram_stain.pdf", ocr=False)
+    assert source == "the PDF text"
+    assert "p1 (" in text and "Specimen ID" in text and "White blood cells" in text
