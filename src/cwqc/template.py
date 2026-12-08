@@ -1,7 +1,9 @@
 """Blank worksheet -> field list.
 
-Claude reads every page of a blank form and proposes the fields a person fills in:
-name, label, type, printed options and which page they are on. The proposal is
+The printed text is read first: from the PDF's text layer, or by OCR (Tesseract, through
+PyMuPDF) for a scan. Claude then reads every page image, with that text as a guide to exact
+labels and options, and defines every field a person fills in: name, label, type, printed
+options and page. The proposal is
 validated and cleaned here, shown to the user, and saved to the form library only
 after the user confirms it. Nothing about a specific form is hard-coded.
 """
@@ -28,7 +30,43 @@ List every place a person writes, circles or checks something, in reading order,
   named <table>_<row>_<column>, e.g. iso_a_count_1ul, zone_fep_mm.
 - Names: short snake_case, unique. Labels: the printed wording.
 - Include the header ID field (specimen/subject number) as specimen_id.
-- Also add one "notes" text field per page for free-text corrections written anywhere."""
+- Also add one "notes" text field per page for free-text corrections written anywhere.
+- Define everything; the user removes what they do not need. Do not skip initials, dates,
+  times, N/A boxes or comment lines because they seem minor.
+- If printed text from the page is given, use it for the exact spelling of labels and options;
+  it can contain reading errors, and the images decide what is a field."""
+
+
+def printed_text(pdf_path, ocr: bool = True) -> tuple[str, str]:
+    """Printed text of a form as "p<page> (x,y) text" lines, positions in % of the page.
+
+    Uses the PDF's own text layer; for a scan without one, OCR if Tesseract is installed.
+    Returns (text, source); ("", "none") when neither is available.
+    """
+    import pymupdf
+
+    def lines(page, tp=None):
+        w, h = page.rect.width, page.rect.height
+        out = []
+        for b in page.get_text("dict", textpage=tp)["blocks"]:
+            for ln in b.get("lines", []):
+                t = " ".join(s["text"] for s in ln["spans"]).strip()
+                if t:
+                    x0, y0 = ln["bbox"][:2]
+                    out.append(f"p{page.number + 1} ({round(100 * x0 / w)},{round(100 * y0 / h)}) {t}")
+        return out
+
+    with pymupdf.open(pdf_path) as doc:
+        text = [ln for page in doc for ln in lines(page)]
+        if sum(len(t) for t in text) > 40:
+            return "\n".join(text), "the PDF text"
+        if not ocr:
+            return "", "none"
+        try:
+            text = [ln for page in doc for ln in lines(page, page.get_textpage_ocr(full=True, dpi=200))]
+        except Exception:  # Tesseract not installed
+            return "", "none"
+        return "\n".join(text), "OCR"
 
 
 def _tool():
@@ -58,7 +96,7 @@ def _tool():
     }
 
 
-def build_request(pngs: list[bytes]) -> dict:
+def build_request(pngs: list[bytes], printed: str = "", source: str = "") -> dict:
     import base64
 
     return {
@@ -73,7 +111,9 @@ def build_request(pngs: list[bytes]) -> dict:
                 *[{"type": "image", "source": {"type": "base64", "media_type": "image/png",
                                                  "data": base64.standard_b64encode(p).decode()}} for p in pngs],
                 {"type": "text", "text": f"This blank worksheet has {len(pngs)} page(s). "
-                                         f"Call {TOOL} once with every field."},
+                                         f"Call {TOOL} once with every field."
+                                         + (f"\n\nPrinted text on the form, from {source} (positions are % of page "
+                                            f"width and height):\n{printed[:60000]}" if printed else "")},
             ],
         }],
     }
@@ -122,7 +162,8 @@ def propose(blank_pdf, client=None) -> tuple[dict, list[str]]:
 
         client = anthropic.Anthropic()
     pngs = page_pngs(blank_pdf)
-    msg = client.messages.create(**build_request(pngs))
+    printed, source = printed_text(blank_pdf)
+    msg = client.messages.create(**build_request(pngs, printed, source))
     for block in _get(msg, "content", []):
         if _get(block, "type") == "tool_use" and _get(block, "name") == TOOL:
             return clean(_get(block, "input"), len(pngs))
