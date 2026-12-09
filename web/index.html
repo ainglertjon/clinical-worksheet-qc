@@ -67,6 +67,8 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px 10px
 .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:12px 0}.grid3 label,.lab{font-size:14px;color:var(--mute)}
 .ft td input,.ft td select,.ck td select,.ck td input{min-height:40px}.x{min-height:40px;padding:0 12px}.ft input[type=radio],.ft input[type=checkbox]{width:22px;min-height:22px}
 .cklist{display:grid;gap:12px;margin-top:14px}
+.sg{border:1px dashed var(--blue);border-radius:10px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.sg .t{flex:1 1 320px}.sg .src{font-size:13px;color:var(--mute)}.sg button{min-height:40px}
 .ck{border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:grid;gap:8px}
 .ck .top2{display:flex;gap:8px;align-items:center}.ck .rule{display:grid;grid-template-columns:minmax(0,1fr) 190px minmax(0,1fr);gap:8px}
 .ck textarea{font-size:15px;min-height:72px}.ck select,.ck input{min-height:40px}
@@ -121,7 +123,9 @@ details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;alig
   <div class="num">3</div>
   <div>
     <h2>Cross-checks</h2>
-    <p class="muted">Entries that must agree, on one worksheet or across worksheet types for the same subject: the same value (workflow type on every form), an order (prep start before plating), or a table of allowed pairs (Gram stain quantity against culture plate quantity; "if no organisms seen, morphology is N/A"). They are suggested when fields are defined; edit, add or remove them.</p>
+    <p class="muted">Entries that must agree, on one worksheet or across worksheet types for the same subject: the same value (workflow type on every form), an order (prep start before plating), or a table of allowed pairs (Gram stain quantity against culture plate quantity; "if no organisms seen, morphology is N/A"). Possible links are found three ways: entries that look alike across worksheet types, Claude's reading of the forms, and, once filled worksheets for the same subject are reviewed, entries whose values agree. Nothing is checked until you add it.</p>
+    <div id="suggBox" hidden><h3 style="font-size:20px;margin:18px 0 4px">Possible cross-checks</h3><div class="acts" style="margin:6px 0"><button id="addAll">Add all</button><button id="dismissAll">Dismiss all</button></div><div id="sugg" class="cklist"></div></div>
+    <h3 style="font-size:20px;margin:22px 0 0" id="ckHead" hidden>Cross-checks in use</h3>
     <div id="checks" class="cklist"></div>
     <div class="acts"><button id="addCheck" disabled>Add a cross-check</button><button id="suggest" disabled>Suggest cross-checks</button><span class="msg" id="mC"></span></div>
     <p class="note">Allowed pairs: one line per A value, e.g. <code>Rare =&gt; 1+, 2+</code>. Use <code>*</code> for any value, <code>(blank)</code> for nothing written, <code>(filled)</code> for anything written. A values with no line are not checked.</p>
@@ -161,6 +165,7 @@ details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;alig
     <div class="acts" style="margin-top:20px"><button id="dlCsv">Download CSV</button><button id="dlXlsx">Download Excel</button><button id="copySum">Copy summary</button><span class="msg" id="m4"></span></div>
     <h2>By worksheet</h2>
     <div class="scroll"><table class="stack" id="perWs"><thead><tr><th>Worksheet</th><th>Type</th><th>Subject</th><th class="num-r">Compared</th><th class="num-r">Match</th><th class="num-r">Mismatch</th><th class="num-r">Review</th><th class="num-r">Missing</th><th class="num-r">Agreement</th></tr></thead><tbody></tbody></table></div>
+    <div id="suggRes" hidden><h2>Possible cross-checks</h2><p class="muted" id="suggResText" style="margin:0"></p><div class="acts"><button id="seeSugg">Review them in step 3</button></div></div>
     <div id="crossBox" hidden><h2>Cross-checks</h2>
     <div class="scroll"><table class="stack" id="crossRes"><thead><tr><th>Subject</th><th>Check</th><th>Entry A</th><th>Entry B</th><th>Result</th><th>Why</th><th></th></tr></thead><tbody></tbody></table></div></div>
     <h2>Every field</h2>
@@ -204,7 +209,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const TYPES=['text','date','time','number','choice','checkbox','initials'],RELS={same:'is the same as',before:'is on or before',map:'is allowed with'};
 let uidN=0;const newForm=name=>({uid:'w'+(++uidN),name,blank:[],text:null,fields:[],subject:null,map:{},exp:null,rows:[],cols:[],records:new Map(),columns:[]});
-const S={forms:[newForm('Worksheet 1')],cur:0,checks:[],filled:[],out:[],cross:[]};
+const S={forms:[newForm('Worksheet 1')],cur:0,checks:[],sugg:[],dismissed:new Set(),filled:[],out:[],cross:[]};
 const F=()=>S.forms[S.cur],byUid=u=>S.forms.find(f=>f.uid===u);
 const MODEL='claude-sonnet-5-5',QUICK='claude-haiku-5-5';
 let sample=null,downloads=null,ctl=null,mode=null,apiKey='';
@@ -289,7 +294,7 @@ function drawFormTabs(){$('formTabs').innerHTML=S.forms.map((f,i)=>`<button data
 $('formTabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.cur=+b.dataset.i;drawAll()});
 $('addForm').onclick=()=>{const f=newForm('Worksheet '+(S.forms.length+1));const prev=S.forms.find(x=>x.exp?.book);S.forms.push(f);S.cur=S.forms.length-1;
   if(prev){f.exp={book:prev.exp.book,file:prev.exp.file};autoExp(f)}drawAll();$('formName').focus()};
-$('delForm').onclick=()=>{if(S.forms.length<2)return;const u=F().uid;S.forms.splice(S.cur,1);S.checks=S.checks.filter(c=>c.a.f!==u&&c.b.f!==u);S.filled.forEach(q=>{if(q.form===u)q.form=null});S.cur=0;drawAll()};
+$('delForm').onclick=()=>{if(S.forms.length<2)return;const u=F().uid;S.forms.splice(S.cur,1);S.checks=S.checks.filter(c=>c.a.f!==u&&c.b.f!==u);S.sugg=S.sugg.filter(x=>x.check.a.f!==u&&x.check.b.f!==u);drawSugg();S.filled.forEach(q=>{if(q.form===u)q.form=null});S.cur=0;drawAll()};
 $('formName').addEventListener('input',e=>{F().name=e.target.value||'Worksheet';drawFormTabs();drawChecks();drawQueue()});
 function drawAll(){const f=F();$('formName').value=f.name;drawFormTabs();
   $('t1').innerHTML=f.blank.map((b,i)=>`<img alt="Blank page ${i+1}" src="${f.urls?.[i]||''}">`).join('');say('m1',f.msg1||'');say('m2',f.msg2||'');
@@ -324,7 +329,7 @@ Example: {"title":"Gram Stain Worksheet","fields":[{"name":"specimen_id","label"
         required:typeof x.required==='boolean'?x.required:(type!=='checkbox'&&!OPTIONAL.test(k)),box:box(x.box)}});
     f.subject=(f.fields.find(x=>/subject|specimen|patient|participant|sample.?(id|no|num)|accession/i.test(x.name+' '+x.label))||{}).name||null;
     f.map={};fmsg(f,'msg1',`${f.fields.length} fields defined. Correct anything wrong; nothing else needs doing here.`);if(f===F())drawAll();else drawFormTabs();
-    if(f.columns.length)match(f);suggest(true)}catch(e){fmsg(f,'msg1',why(e),true)}finally{f.busy=false;ready()}}
+    if(f.columns.length)match(f);nameSuggest();suggest(true)}catch(e){fmsg(f,'msg1',why(e),true)}finally{f.busy=false;ready()}}
 function drawFields(){const f=F(),tb=$('fields').tBodies[0];$('fields').hidden=$('fieldActs').hidden=!f.fields.length;
   tb.innerHTML=f.fields.map((x,i)=>`<tr><td><input type="radio" name="subj" aria-label="Subject ID field" data-i="${i}" ${f.subject===x.name?'checked':''}></td>
   <td><input type="checkbox" data-i="${i}" data-k="required" aria-label="Required: flag when left blank" ${x.required?'checked':''}></td>
@@ -351,7 +356,7 @@ const cleanField=x=>{const name=snake(x.name),type=TYPES.includes(x.type)?x.type
 function useTpl(t){const forms=Array.isArray(t?.forms)?t.forms:Array.isArray(t?.fields)?[{name:'Worksheet 1',fields:t.fields,subject:t.subject,map:t.map}]:null;
   if(!forms)throw new Error('That is not a saved setup.');const ids={};
   S.forms=forms.map(x=>{const f=newForm(String(x.name||'Worksheet'));ids[x.uid||'']=f.uid;f.fields=(x.fields||[]).map(cleanField);f.subject=x.subject||null;f.map=x.map&&typeof x.map==='object'?x.map:{};return f});
-  S.checks=(Array.isArray(t.checks)?t.checks:[]).map(c=>({...c,a:{...c.a,f:ids[c.a?.f]},b:{...c.b,f:ids[c.b?.f]}})).filter(c=>c.a.f&&c.b.f);S.cur=0;drawAll()}
+  S.sugg=[];S.dismissed=new Set();S.checks=(Array.isArray(t.checks)?t.checks:[]).map(c=>({...c,a:{...c.a,f:ids[c.a?.f]},b:{...c.b,f:ids[c.b?.f]}})).filter(c=>c.a.f&&c.b.f);S.cur=0;drawAll()}
 $('saveTpl').onclick=()=>{const n=$('tplName').value.trim()||'Setup '+new Date().toLocaleDateString();const o=tpls();o[n]=current();putTpls(o);drawTpls();say('m1',`Saved “${n}” in this browser.`)};
 $('loadTpl').onclick=()=>{const o=tpls()[$('tplList').value];if(o){try{useTpl(o);say('m1','Setup loaded. Load the export for each type in step 2.')}catch(e){say('m1',why(e),true)}}};
 $('delTpl').onclick=()=>{const o=tpls();delete o[$('tplList').value];putTpls(o);drawTpls()};
@@ -411,7 +416,7 @@ const allFields=()=>S.forms.flatMap(f=>f.fields.map(x=>({v:`${f.uid}|${x.name}`,
 const tableText=t=>(t||[]).map(r=>`${r.a} => ${r.b.join(', ')}`).join('\n');
 const parseTable=s=>s.split('\n').map(l=>l.split(/=>|→/)).filter(p=>p.length===2&&p[0].trim()).map(([a,b])=>({a:a.trim(),b:b.split(',').map(x=>x.trim()).filter(Boolean)}));
 function drawChecks(){const all=allFields(),sel=(s,k,i)=>`<select data-i="${i}" data-k="${k}" aria-label="Entry ${k.toUpperCase()}">${all.map(o=>`<option value="${esc(o.v)}" ${o.v===`${s.f}|${s.field}`?'selected':''}>${esc(o.t)}</option>`).join('')}</select>`;
-  $('checks').innerHTML=S.checks.map((c,i)=>`<div class="ck"><div class="top2"><input data-i="${i}" data-k="name" value="${esc(c.name)}" aria-label="Check name"><button class="x" data-del="${i}" aria-label="Remove check ${esc(c.name)}">✕</button></div>
+  $('ckHead').hidden=!S.checks.length||!S.sugg.length;$('checks').innerHTML=S.checks.map((c,i)=>`<div class="ck"><div class="top2"><input data-i="${i}" data-k="name" value="${esc(c.name)}" aria-label="Check name"><button class="x" data-del="${i}" aria-label="Remove check ${esc(c.name)}">✕</button></div>
     <div class="rule">${sel(c.a,'a',i)}<select data-i="${i}" data-k="rel" aria-label="Rule">${Object.entries(RELS).map(([k,v])=>`<option value="${k}" ${k===c.rel?'selected':''}>${v}</option>`).join('')}</select>${sel(c.b,'b',i)}</div>
     ${c.rel==='map'?`<label class="lab" for="tb${i}">Allowed pairs: A value =&gt; B values</label><textarea id="tb${i}" data-i="${i}" data-k="table">${esc(tableText(c.table))}</textarea>`:''}</div>`).join('');ready()}
 $('checks').addEventListener('change',e=>{const t=e.target,c=S.checks[+t.dataset.i],k=t.dataset.k;if(!c||!k)return;
@@ -419,7 +424,49 @@ $('checks').addEventListener('change',e=>{const t=e.target,c=S.checks[+t.dataset
 $('checks').addEventListener('click',e=>{const d=e.target.closest('[data-del]')?.dataset.del;if(d===undefined)return;S.checks.splice(+d,1);drawChecks()});
 $('addCheck').onclick=()=>{const all=allFields();if(!all.length)return;const [f,field]=all[0].v.split('|'),[f2,field2]=(all[1]||all[0]).v.split('|');
   S.checks.push({name:'New cross-check',a:{f,field},rel:'same',b:{f:f2,field:field2},table:[]});drawChecks()};
-$('suggest').onclick=()=>suggest(false);
+$('suggest').onclick=()=>{nameSuggest();valueSuggest();suggest(false)};
+// ---------- possible cross-checks: pending until the user adds them
+const ckey=c=>{const a=`${c.a.f}|${c.a.field}`,b=`${c.b.f}|${c.b.field}`;return c.rel==='same'?[a,b].sort().join('~')+'|same':`${a}|${c.rel}|${b}`};
+function propose(check,why,src){const k=ckey(check);if(S.dismissed.has(k)||S.checks.some(c=>ckey(c)===k))return 0;
+  const old=S.sugg.find(x=>ckey(x.check)===k);if(old){if(src==='values')old.why=why;return 0}S.sugg.push({check,why,src});return 1}
+const GROUP={text:'t',choice:'t',initials:'i',date:'d',time:'h',number:'n',checkbox:'c'};
+// Words that say how a value is written, not what it is: ignored when deciding whether two entries look alike.
+const FORMAT=/\b(24h|24 ?hr|hh|mm|dd|yyyy|mmm|initials?|write|n\/a|na|if|none|date|time|number|no|yes|circle|one|tick|check)\b/gi;
+const label=x=>(x.label+' '+x.name.replace(/_/g,' ')).replace(/\([^)]*\)/g,' ').replace(FORMAT,' ');
+const linkable=(f,x)=>x.name!==f.subject&&x.required!==false&&!OPTIONAL.test(x.name);
+// Entries that look alike on two worksheet types (label and name words, same kind of value).
+function nameSuggest(){let n=0;const forms=S.forms.filter(f=>f.fields.length);
+  for(let i=0;i<forms.length;i++)for(let j=i+1;j<forms.length;j++){const A=forms[i],B=forms[j];
+    for(const xa of A.fields){if(!linkable(A,xa))continue;let best=null,bs=0;
+      for(const xb of B.fields){if(!linkable(B,xb)||GROUP[xa.type]!==GROUP[xb.type])continue;const s=overlap(label(xa),label(xb));if(s>bs){bs=s;best=xb}}
+      if(best&&bs>=.5)n+=propose({name:`${xa.label} matches across forms`,a:{f:A.uid,field:xa.name},rel:'same',b:{f:B.uid,field:best.name},table:[]},
+        `Look alike: “${xa.label}” on ${A.name} and “${best.label}” on ${B.name}`,'names')}}
+  if(n)drawSugg();return n}
+// After review: entries on two worksheet types of the same subject whose readings agree, or look alike and are worth comparing.
+const trivial=v=>{const s=String(v??'').trim().toLowerCase();return s===''||/^(n\/?a|yes|no|y|n|none|0|1|checked|unchecked)$/.test(s)};
+function valueSuggest(){const subj=new Map();
+  for(const q of S.filled)if(q.read&&q.form){const k=normId(q.subj);if(!subj.has(k))subj.set(k,{});subj.get(k)[q.form]??=q}
+  const forms=S.forms.filter(f=>f.fields.length);let n=0;
+  for(let i=0;i<forms.length;i++)for(let j=i+1;j<forms.length;j++){const A=forms[i],B=forms[j];
+    for(const xa of A.fields)for(const xb of B.fields){if(!linkable(A,xa)||!linkable(B,xb)||GROUP[xa.type]!==GROUP[xb.type])continue;
+      let both=0,agree=0,ex='',triv=true,diff='';
+      for(const g of subj.values()){const qa=g[A.uid],qb=g[B.uid];if(!qa||!qb)continue;const va=qa.read[xa.name]?.value,vb=qb.read[xb.name]?.value;
+        if(empty(va)||empty(vb))continue;both++;if(!trivial(va))triv=false;const s=same(va,vb,xa);if(s===true){agree++;ex||=`${va} = ${vb}`}else diff||=`${qa.subj}: ${va} vs ${vb}`}
+      const alike=overlap(label(xa),label(xb));const check={name:`${xa.label} matches across forms`,a:{f:A.uid,field:xa.name},rel:'same',b:{f:B.uid,field:xb.name},table:[]};
+      if(alike>=.5&&agree)n+=propose(check,`Look alike, and agreed on ${agree} of ${both} subject${both>1?'s':''}${diff?` (differs on ${diff})`:''}`,'values');
+      else if(both>=2&&agree===both&&!triv&&xa.type!=='initials')n+=propose(check,`Same value on all ${both} subjects so far (e.g. ${ex}), though the labels differ`,'values')}}
+  drawSugg();return n}
+function drawSugg(){const list=S.sugg;$('suggBox').hidden=!list.length;$('ckHead').hidden=!S.checks.length||!list.length;
+  const SRC={names:'from field names',claude:'from Claude',values:'from the reviewed worksheets'};
+  $('sugg').innerHTML=list.map((x,i)=>`<div class="sg"><div class="t"><strong>${esc(refName(x.check.a))}</strong> ${esc(RELS[x.check.rel])} <strong>${esc(refName(x.check.b))}</strong>
+    ${x.check.rel==='map'?`<div class="small muted">${esc(tableText(x.check.table)).replace(/\n/g,'; ')}</div>`:''}<div class="src">${esc(x.why)} · ${SRC[x.src]||''}</div></div>
+    <div class="acts" style="margin:0"><button data-add="${i}" aria-label="Add this cross-check">Add</button><button data-dis="${i}" aria-label="Dismiss this suggestion">Dismiss</button></div></div>`).join('');
+  const nv=list.length;$('suggRes').hidden=!(nv&&S.out.length);$('suggResText').textContent=`${nv} possible cross-check${nv>1?'s':''} to look at, including entries that agree across these worksheets. Added checks are judged straight away; nothing is read again.`}
+function accept(i){const x=S.sugg.splice(i,1)[0];if(!x)return;S.checks.push(x.check);drawChecks();drawSugg();if(S.out.length){crossCheck();drawResults()}}
+$('sugg').addEventListener('click',e=>{const a=e.target.dataset.add,d=e.target.dataset.dis;if(a!==undefined)accept(+a);if(d!==undefined){const x=S.sugg.splice(+d,1)[0];if(x)S.dismissed.add(ckey(x.check));drawSugg();drawChecks()}});
+$('addAll').onclick=()=>{S.checks.push(...S.sugg.map(x=>x.check));S.sugg=[];drawChecks();drawSugg();if(S.out.length){crossCheck();drawResults()}};
+$('dismissAll').onclick=()=>{for(const x of S.sugg)S.dismissed.add(ckey(x.check));S.sugg=[];drawSugg();drawChecks()};
+$('seeSugg').onclick=()=>$('s3').scrollIntoView({behavior:'smooth'});
 let suggesting=false,suggestAgain=false;
 async function suggest(auto){if(!mode)return;if(suggesting){suggestAgain=true;return}const forms=S.forms.filter(f=>f.fields.length);if(!forms.length)return;suggesting=true;ready();say('mC','Looking for entries that should agree…');
   try{const spec=forms.map(f=>({worksheet:f.name,fields:f.fields.map(x=>({name:x.name,label:x.label,type:x.type,...(x.options.length?{options:x.options}:{})}))}));
@@ -433,11 +480,9 @@ Only list checks a careful study monitor would expect; do not pair unrelated ent
 Reply with only a JSON array: [{"name": short description, "a": {"worksheet": name, "field": field name}, "rel": "same"|"before"|"map", "b": {"worksheet": name, "field": field name}, "table": [{"a": value, "b": [allowed values]}] (map only)}]`);
     const list=Array.isArray(r)?r:r?.checks||[];let n=0;
     const find=s=>{const f=forms.find(f=>f.name===s?.worksheet)||forms.find(f=>normId(f.name)===normId(s?.worksheet));return f&&f.fields.some(x=>x.name===s?.field)?{f:f.uid,field:s.field}:null};
-    const key=c=>`${c.a.f}|${c.a.field}|${c.rel}|${c.b.f}|${c.b.field}`,have=new Set(S.checks.map(key));
     for(const c of list){const a=find(c.a),b=find(c.b);if(!a||!b||!RELS[c.rel])continue;
-      const k={name:String(c.name||'Cross-check').slice(0,80),a,rel:c.rel,b,table:c.rel==='map'&&Array.isArray(c.table)?c.table.filter(t=>t&&t.a!=null).map(t=>({a:String(t.a),b:(Array.isArray(t.b)?t.b:[t.b]).map(String)})):[]};
-      if(!have.has(key(k))){S.checks.push(k);have.add(key(k));n++}}
-    drawChecks();say('mC',n?`${n} cross-check${n>1?'s':''} suggested. Check each one; remove any that do not apply.`:auto?'':'No new cross-checks found.')}
+      n+=propose({name:String(c.name||'Cross-check').slice(0,80),a,rel:c.rel,b,table:c.rel==='map'&&Array.isArray(c.table)?c.table.filter(t=>t&&t.a!=null).map(t=>({a:String(t.a),b:(Array.isArray(t.b)?t.b:[t.b]).map(String)})):[]},'Suggested by Claude from the forms','claude')}
+    drawSugg();say('mC',n?`${n} possible cross-check${n>1?'s':''} from Claude, listed above.`:auto?'':'Claude found no new cross-checks.')}
   catch(e){say('mC',why(e),true)}finally{suggesting=false;ready();if(suggestAgain){suggestAgain=false;suggest(true)}}}
 
 // ---------- step 4: filled worksheets
@@ -477,7 +522,8 @@ $('review').onclick=async()=>{const b=$('review');ctl=null;b.disabled=true;$('st
       const c=tally(rows);q.state=`${c.match} of ${c.cmp} agree, ${c.missing} missing`+(q.subjVia==='file name'?' (subject from file name)':'')}
     catch(e){q.state=e?.code==='cancelled'||e?.name==='AbortError'?'stopped':'could not read: '+why(e)}
     done++;drawQueue();crossCheck();if(S.out.length)drawResults()}
-  ctl=null;$('stop').hidden=true;b.disabled=false;say('m3',S.out.length?'Done. Results are below.':'Nothing was reviewed.');ready()};
+  ctl=null;$('stop').hidden=true;b.disabled=false;const nv=S.out.length?valueSuggest():0;
+  say('m3',S.out.length?`Done. Results are below.${nv?` ${nv} more possible cross-check${nv>1?'s':''} found in these worksheets (step 3).`:''}`:'Nothing was reviewed.');if(S.out.length)drawResults();ready()};
 $('stop').onclick=()=>{ctl?.abort();ctl={signal:{aborted:true}}};
 
 // ---------- comparing
@@ -533,7 +579,7 @@ function crossCheck(){S.cross=[];const subj=new Map();
 // ---------- results
 const LBL={MISSING:'Missing entry',MISMATCH:'Mismatch',REVIEW:'Review',MATCH:'Match',NO_RECORD:'No record',NOT_IN_EXPORT:'Not in export',BLANK:'Blank on both',FAIL:'Failed',PASS:'Passed',UNCHECKED:'Not checked'};
 const ISSUE=['MISSING','MISMATCH','REVIEW','NO_RECORD'];let filt='problems',shown=[],crossShown=[];
-function drawResults(){$('results').hidden=false;const c=tally(S.out),cf=S.cross.filter(x=>x.status==='FAIL').length;$('score').textContent=c.cmp?c.pct+'%':'–';
+function drawResults(){$('results').hidden=false;drawSugg();const c=tally(S.out),cf=S.cross.filter(x=>x.status==='FAIL').length;$('score').textContent=c.cmp?c.pct+'%':'–';
   $('scoreLine').textContent=c.cmp?`${c.match} of ${c.cmp} compared fields agree with the export`:'No fields could be compared with the export';
   $('missLine').textContent=[c.missing?`${c.missing} required ${c.missing>1?'entries were':'entry was'} left blank.`:'No required entries were left blank.',S.cross.length?`${cf} of ${S.cross.length} cross-checks failed.`:''].join(' ');
   const n={};for(const r of S.out)n[r.status]=(n[r.status]||0)+1;$('counts').innerHTML=Object.keys(LBL).filter(k=>n[k]&&!['PASS','FAIL','UNCHECKED'].includes(k)).map(k=>`<span class="pill ${k}">${n[k]} ${LBL[k].toLowerCase()}</span>`).join('')+(cf?`<span class="pill FAIL">${cf} cross-check${cf>1?'s':''} failed</span>`:'');
@@ -610,7 +656,7 @@ function ready(){const ok=!!mode,f=F();$('readFields').disabled=!ok||!f.blank.le
   $('addCheck').disabled=!allFields().length;$('suggest').disabled=!ok||!allFields().length||suggesting;
   $('review').disabled=!ok||!S.filled.some(q=>q.form&&byUid(q.form)?.fields.length)||!!ctl}
 $('demo').onclick=async()=>{const b=$('demo');b.disabled=true;try{const get=async(p,t)=>{const r=await fetch(p);if(!r.ok)throw new Error('Demo file missing: '+p);return new File([await r.blob()],p.split('/').pop(),{type:t})};
-  S.forms=[newForm('Gram stain'),newForm('Assay run')];S.checks=[];S.filled=[];S.cur=0;drawAll();
+  S.forms=[newForm('Gram stain'),newForm('Assay run')];S.checks=[];S.sugg=[];S.dismissed=new Set();S.filled=[];S.cur=0;drawAll();
   const [g,a]=S.forms,jobs=[];
   for(const [f,slug] of [[g,'gram-stain'],[a,'assay-run']]){const blank=await get(`demo/blank-${slug}.png`,'image/png'),exp=await get(`demo/edc-listing-${slug}.csv`,'text/csv');
     await setExport([exp],f);jobs.push(setBlank([blank],f))}
