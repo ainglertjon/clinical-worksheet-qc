@@ -6,7 +6,8 @@
     cwqc-ast ... --grade data/susceptibility/answer_key                               # score it
 
 Steps: read every worksheet page and purity photo (Claude, structured outputs), apply the
-deterministic rules, compare to the EDC export, then optionally grade against the answer key.
+deterministic rules, compare to the EDC export, check every plate photo against the
+worksheet and draw the overlays, then optionally grade against the answer key.
 """
 import argparse
 import csv
@@ -15,7 +16,7 @@ import sys
 from pathlib import Path
 
 from ..env import load_env
-from . import extract, grade, rules
+from . import extract, grade, plates, rules
 
 SAVED_RESPONSES = "data/susceptibility/claude_responses"
 
@@ -43,6 +44,7 @@ def main(argv=None):
     ap.add_argument("--grade", metavar="ANSWER_KEY", help="score the results against this answer key")
     ap.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh", "max"])
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--no-plates", action="store_true", help="skip the plate photo check and overlays")
     args = ap.parse_args(argv)
     if args.mock and args.replay:
         ap.error("choose --mock or --replay, not both")
@@ -78,11 +80,17 @@ def main(argv=None):
     pur = rules.purity_findings(extraction)
     _write(out / "purity_findings.csv", pur, ["image", "target", "finding", "detail"])
 
+    plate = [] if args.no_plates else plates.run(args.run_dirs, cells, out)
+
     counts = {a: sum(c["action"] == a for c in cells) for a in ("extract", "review", "exclude", "superseded")}
     print(f"reader: {extraction['reader']}  usage: {extraction.get('usage') or '-'}  "
           f"responses: {extraction.get('responses') or '-'}")
     print(f"cells: {counts}")
     print(f"EDC findings: {len(edc)}, QC findings: {len(qc)}, purity findings: {len(pur)}")
+    if not args.no_plates:
+        n_img = len({p["image"] for p in plate if p["kind"] == "flag"})
+        print(f"plate findings: {sum(p['kind'] == 'flag' for p in plate)} flags on {n_img} photos, "
+              f"{sum(p['kind'] == 'note' for p in plate)} notes (review: plates.html)")
     print(f"outputs in {out}/")
 
     if args.grade:

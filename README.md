@@ -183,6 +183,29 @@ Claude Opus 5.5 read both runs (42 images: 32 worksheet pages, 10 purity photos)
 
 **Where it falls short:** 11 of the 12 misses come from one panel, a status tick placed between Approved and Repeat. Claude read it as Approved, so that replicate's 11 results were reported instead of held for review. The values themselves matched the sheet, but a person should have confirmed the status first. The 12th miss went the safe way: a clean, initialled correction that Claude sent to review anyway. Catching a straddled status tick is the next thing to fix.
 
+### Plate photos: does the plate agree with the worksheet?
+
+After the rules decide what is reported, `cwqc-ast` checks every BMD plate photo against its worksheet and draws the result on the photo for review (`plates.html`, flagged plates first). No model is involved in this step:
+
+1. **Find the plate and place the grid.** Photos are never perfectly square or centred, so the plate outline is located and the 8 × 12 well grid is rotated and shifted onto it.
+2. **Score each well against the plate surface next to it**, so uneven lighting doesn't make a corner well look like weak growth. Wells are called growth, weak or clear relative to the growth (B12) and negative (A12) control wells.
+3. **Read the plate's own MIC** for each drug and compare it with the worksheet value. Skipped wells and trailing are reported as notes, a weak growth control or a plate/worksheet mismatch as flags (`plate_findings.csv`).
+4. **Draw it:** a ring on the worksheet's MIC well coloured by S/I/R (orange if the cell is held for review, grey if excluded), the value and category above each column, and a filled corner on any well with an issue.
+
+![Plate overlay: worksheet MIC rings coloured by S/I/R, with notes for skipped wells and trailing](docs/img/plate-overlay.jpg)
+
+| Plate check (62 photos, both runs) | Result |
+|---|---|
+| Planted plate artifacts found (skipped wells, trailing, weak growth controls) | 51 of 51, with 0 false alarms |
+| Drug columns where the plate's read matched the worksheet as written | 682 of 682 |
+| Plate/worksheet disagreements on the recorded Claude run | 1, and it was a real misread |
+
+That one disagreement is the reason this check exists. On run 902 position 5, ertapenem was written as 0.03 over an earlier 0.06. Claude read it the other way round (0.06, with 0.03 struck), and the plate shows growth only up to 0.03. The cell was excluded anyway (the replicate was marked Do Not Transfer), so no wrong value was reported, but on an approved replicate the plate would have been the thing that caught it.
+
+![Plate overlay flagging a worksheet misread: the plate reads 0.03, the worksheet transcription 0.06](docs/img/plate-overlay-misread.jpg)
+
+S/I/R categories here are illustrative placeholders, not clinical breakpoints, and the brightness thresholds suit these synthetic photos; real plates would need calibrating. `--no-plates` skips this step.
+
 ```bash
 cwqc-ast "data/susceptibility/raw/Run #901" "data/susceptibility/raw/Run #902" --replay --grade data/susceptibility/answer_key  # recorded Claude run, no key
 cwqc-ast "data/susceptibility/raw/Run #901" "data/susceptibility/raw/Run #902" --grade data/susceptibility/answer_key  # live Claude run

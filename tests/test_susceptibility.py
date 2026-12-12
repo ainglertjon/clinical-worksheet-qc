@@ -33,6 +33,11 @@ def test_mock_pipeline_matches_answer_key(tmp_path):
     assert g["edc"]["findings that are not seeded (false alarms)"] == 0
     assert g["qc"]["out-of-range QC results flagged"] == 1
     assert g["purity"]["mixed plates found"] == "2 / 2"
+    found, planted = g["plates"]["planted plate artifacts found"].split(" / ")
+    assert found == planted
+    assert g["plates"]["artifact calls not planted (false alarms)"] == 0
+    assert g["plates"]["plate-vs-worksheet disagreements"] == 0
+    assert (tmp_path / "plates.html").exists()
 
 
 def test_legal_values_and_normalization():
@@ -147,3 +152,31 @@ def test_env_file(tmp_path, monkeypatch):
     assert os.environ["CWQC_T1"] == "quoted value"
     assert os.environ["CWQC_T2"] == "plain"
     assert os.environ["CWQC_T3"] == "from shell"        # the shell wins over .env
+
+
+def _plate(name):
+    import cv2
+    from cwqc.susceptibility import plates as P
+    hits = [p for p in (DATA / "raw" / "Run #901").glob("*.jpg") if name in p.name]
+    return P, cv2.imread(str(hits[0]), cv2.IMREAD_GRAYSCALE)
+
+
+def test_plate_found_and_reads_match_worksheet():
+    from cwqc.susceptibility import vocab as V
+    P, gray = _plate("Pos001 Panel DEMO-GN-A")
+    plate = P.find_plate(gray)
+    assert plate is not None and abs(plate[2]) < 2
+    calls, weak = P.classify(P.score_wells(gray, plate), range(len(V.PANELS["DEMO-GN-A"])))
+    assert not weak and calls[(0, 11)] == "clear" and calls[(1, 11)] == "growth"
+    k, issues = P.check_column(calls, 0, R.offset("DEMO-GN-A", "AMK", "16"))   # AMK is 16 on the sheet
+    assert not [i for i in issues if i[0] == "plate_disagrees"]
+    k2, issues2 = P.check_column(calls, 0, k + 1)                              # one dilution off
+    assert ("plate_disagrees", min(k, 7)) in issues2
+
+
+def test_weak_growth_control_is_flagged():
+    from cwqc.susceptibility import vocab as V
+    P, gray = _plate("Pos005 Panel DEMO-GN-A")          # planted weak growth control
+    plate = P.find_plate(gray)
+    _, weak = P.classify(P.score_wells(gray, plate), range(len(V.PANELS["DEMO-GN-A"])))
+    assert weak

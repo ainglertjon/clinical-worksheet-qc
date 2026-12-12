@@ -77,6 +77,27 @@ def grade(results_dir, answer_key, runs):
                         "pure plates called mixed": len(pf - mixed),
                         "study ID mismatches": len([p for p in _read(res / "purity_findings.csv")
                                                     if p["finding"] == "study_id_mismatch"])}
+
+    # -- plate photos ----------------------------------------------------------------------
+    if (res / "plate_findings.csv").exists():
+        pf = _read(res / "plate_findings.csv")
+        kind_of = {"skip": "skipped_well", "skips": "skipped_well", "trailing": "trailing",
+                   "weak_gc": "weak_growth_control"}
+        got = {(f["image"], f["testcode"], kind_of[f["finding"]]) for f in pf if f["finding"] in kind_of}
+        arts = {(a["image"], a["drug"], a["type"]) for a in _read(ak / "plate_artifacts.csv") if a["run"] in runs}
+        # plates were photographed from the original worksheet's reads
+        sheet = {(k["run"], k["position"], k["panel"], k["testcode"]): k["sheet_value"] for k in key
+                 if "worksheets" in k["file"]}
+        dis = [f for f in pf if f["finding"] == "plate_disagrees"]
+        real = [f for f in dis if sheet.get((f["run"], f["position"], f["panel"], f["testcode"]))
+                != f["worksheet_value"]]
+        report["plates"] = {
+            "photos checked": len(list((res / "plates").glob("* overlay.jpg"))),
+            "planted plate artifacts found": f"{len(arts & got)} / {len(arts)}",
+            "artifact calls not planted (false alarms)": len(got - arts),
+            "plate-vs-worksheet disagreements": len(dis),
+            "...that point to a worksheet misread": len(real),
+        }
     return report
 
 
