@@ -111,3 +111,53 @@ def test_na_tick_still_compared_with_export():
 def test_required_blank_without_na_box_unchanged():
     st = statuses([F("specimen_id"), F("reader", "initials")], {"reader": R(None)})
     assert st["reader"][0] == "MISSING"
+
+
+# ---------- unused table rows
+ROW_FIELDS = [F("specimen_id"),
+              F("isolate_a_org"), F("isolate_a_count"), F("isolate_a_frozen", "checkbox"),
+              F("isolate_b_org"), F("isolate_b_count"), F("isolate_b_frozen", "checkbox"),
+              F("row_5_qty"), F("row_5_org"),
+              F("zone_fep_mm"), F("zone_mem_mm")]  # zone_* is not a row: a blank drug row stays missing
+
+
+def test_unused_rows_are_not_missing_but_partly_filled_rows_are():
+    read = {"specimen_id": R("DEMO-0001"), "isolate_a_org": R("KPNE"), "isolate_a_count": R("150"),
+            "isolate_a_frozen": R("checked"), "isolate_b_org": R(None), "isolate_b_count": R(None),
+            "isolate_b_frozen": R("unchecked"), "row_5_qty": R(None), "row_5_org": R("GPC"),
+            "zone_fep_mm": R(None), "zone_mem_mm": R(None)}
+    st = statuses(ROW_FIELDS, read)
+    assert st["isolate_b_org"][0] == "NOT_IN_EXPORT" and st["isolate_b_count"][0] == "NOT_IN_EXPORT"
+    assert st["isolate_b_org"][2].startswith("unused table row")
+    assert st["row_5_qty"][0] == "MISSING"                       # the row is used, so its blank is a finding
+    assert st["zone_fep_mm"][0] == "MISSING" and st["zone_mem_mm"][0] == "MISSING"
+
+
+def test_unused_row_needs_every_entry_read_clearly():
+    read = {"isolate_b_org": R(None), "isolate_b_count": R(None, 0.5), "isolate_b_frozen": R("unchecked")}
+    assert statuses(ROW_FIELDS, read)["isolate_b_org"][0] == "MISSING"
+    read = {"isolate_b_org": R(None), "isolate_b_count": R(None), "isolate_b_frozen": R("checked")}  # a tick uses the row
+    assert statuses(ROW_FIELDS, read)["isolate_b_org"][0] == "MISSING"
+
+
+def test_unused_row_still_compared_with_export():
+    read = {"specimen_id": R("DEMO-0001"), "isolate_b_org": R(None), "isolate_b_count": R(None),
+            "isolate_b_frozen": R("unchecked")}
+    cols = {"isolate_b_org": "Isolate B organism"}
+    assert statuses(ROW_FIELDS, read, cols, {"Isolate B organism": "PAER"})["isolate_b_org"][0] == "MISMATCH"
+    assert statuses(ROW_FIELDS, read, cols, {"Isolate B organism": "N/A"})["isolate_b_org"][0] == "BLANK"
+
+
+def test_python_reviewer_finds_the_same_unused_rows():
+    import sys
+    sys.path.insert(0, str(ROOT / "src"))
+    from cwqc.extract import FieldReading
+    from cwqc.review import unused_rows
+    vals = {"isolate_a_org": "KPNE", "isolate_a_count": "150", "isolate_a_frozen": "checked",
+            "isolate_b_org": None, "isolate_b_count": None, "isolate_b_frozen": "unchecked",
+            "row_5_qty": None, "row_5_org": "GPC", "zone_fep_mm": None, "zone_mem_mm": None}
+    got = unused_rows(ROW_FIELDS, {k: FieldReading(v, 0.95) for k, v in vals.items()})
+    assert got == {"isolate_b_org", "isolate_b_count", "isolate_b_frozen"}
+    js = run_js(f"console.log(JSON.stringify([...unusedRows({json.dumps(ROW_FIELDS)},"
+                f"{json.dumps({k: R(v) for k, v in vals.items()})})].sort()))")
+    assert js == sorted(got)

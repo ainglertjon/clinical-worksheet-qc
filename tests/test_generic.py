@@ -223,3 +223,17 @@ def test_template_keeps_valid_na_links_only():
     by = {f["name"]: f for f in form["fields"]}
     assert by["comments"]["na"] == "comments_na" and "na" not in by["wbc"]
     assert any("missing_box" in w for w in warnings)
+
+
+def test_unused_table_row_is_not_missing(tmp_path, monkeypatch):
+    fields = [{"name": "specimen_id", "label": "ID", "type": "text", "page": 1}] + [
+        {"name": f"iso_{r}_{c}", "label": f"Isolate {r} {c}", "type": "text", "page": 1}
+        for r in "ab" for c in ("org", "count")]
+    ex = _na_form(tmp_path, monkeypatch, fields)
+    rows = R.review_one(None, "NA", ex, subject="DEMO-0001", mock_values={
+        "specimen_id": "DEMO-0001", "iso_a_org": "KPNE", "iso_a_count": None, "iso_b_org": None, "iso_b_count": None})
+    st = {r.field: r.status for r in rows}
+    assert st["iso_a_count"] == "MISSING"                                   # row A is used
+    assert st["iso_b_org"] == "NOT_IN_EDC" and st["iso_b_count"] == "NOT_IN_EDC"
+    assert next(r for r in rows if r.field == "iso_b_org").evidence.startswith("unused table row")
+    S.load_schema.cache_clear()
