@@ -570,10 +570,14 @@ const conf01=v=>typeof v?.confidence==='number'?v.confidence:0;
 const ROW_NAME=new RegExp('^('+ROW_ID.source.slice(1,-1)+')_'),rowKey=x=>(x.name.match(ROW_NAME)||[])[1]||null;
 // Entries of table rows left completely unused: every entry of the row blank (checkboxes unticked) and read
 // with confidence. Their blanks are not missing entries; they are still compared with the export.
-function unusedRows(fields,read){const rows=new Map(),out=new Set();
+// Never unused: a row with an N/A box (left unticked on a blank row, that is the omission the box is for),
+// and the first row of a table whose rows are all blank (a table needs at least one row, or its N/A).
+// Same rule as unused_rows() in src/cwqc/review.py.
+function unusedRows(fields,read){const rows=new Map(),out=new Set(),na=naLinks(fields),tables=new Map();
   for(const x of fields){const k=rowKey(x);if(k){if(!rows.has(k))rows.set(k,[]);rows.get(k).push(x)}}
-  for(const g of rows.values()){if(g.length<2)continue;
-    if(g.every(x=>{const v=read[x.name];if(!v||conf01(v)<.8)return false;return x.type==='checkbox'?!TRUE.has(String(v.value??'').trim().toLowerCase()):empty(v.value)}))g.forEach(x=>out.add(x.name))}
+  const blankRow=g=>g.every(x=>{const v=read[x.name];if(!v||conf01(v)<.8)return false;return x.type==='checkbox'?!TRUE.has(String(v.value??'').trim().toLowerCase()):empty(v.value)});
+  for(const [k,g] of rows){if(g.length<2)continue;const t=k.split('_')[0];if(!tables.has(t))tables.set(t,[]);tables.get(t).push([g,!g.some(x=>x.name in na)&&blankRow(g)])}
+  for(const list of tables.values()){const all=list.every(([,u])=>u);list.forEach(([g,u],i)=>{if(u&&!(all&&i===0))g.forEach(x=>out.add(x.name))})}
   return out}
 // One entry's status. read = {value, confidence}; naRead = the reading of its N/A box, if it has one;
 // unused = the entry is in a table row left completely unused.

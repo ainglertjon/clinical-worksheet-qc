@@ -161,3 +161,31 @@ def test_python_reviewer_finds_the_same_unused_rows():
     js = run_js(f"console.log(JSON.stringify([...unusedRows({json.dumps(ROW_FIELDS)},"
                 f"{json.dumps({k: R(v) for k, v in vals.items()})})].sort()))")
     assert js == sorted(got)
+
+
+ROW_EDGE_FIELDS = [F("specimen_id"),
+                   F("row_3_qty"), F("row_3_org"), F("row_3_na", "checkbox"),      # a row with its own N/A box
+                   F("organism_id_method"), F("organism_id_result"),                # not a table row
+                   F("iso_a_org"), F("iso_a_count"), F("iso_b_org"), F("iso_b_count"),  # a table left all blank
+                   F("line_1_note")]                                                # a one-entry "row" is not a row
+ROW_EDGE_READ = {k["name"]: R("unchecked" if k["type"] == "checkbox" else None) for k in ROW_EDGE_FIELDS}
+
+
+def test_rows_that_are_never_unused():
+    st = statuses(ROW_EDGE_FIELDS, ROW_EDGE_READ)
+    assert st["row_3_qty"][0] == "MISSING" and st["row_3_qty"][2].startswith("blank and its N/A box")
+    assert st["organism_id_method"][0] == "MISSING" and st["organism_id_result"][0] == "MISSING"
+    assert st["iso_a_org"][0] == "MISSING" and st["iso_a_count"][0] == "MISSING"   # first row of an all-blank table
+    assert st["iso_b_org"][0] == "NOT_IN_EXPORT"                                    # the rest are unused
+    assert st["line_1_note"][0] == "MISSING"
+
+
+def test_python_reviewer_agrees_on_rows_that_are_never_unused():
+    import sys
+    sys.path.insert(0, str(ROOT / "src"))
+    from cwqc.extract import FieldReading
+    from cwqc.review import unused_rows
+    got = unused_rows(ROW_EDGE_FIELDS, {k: FieldReading(v["value"], v["confidence"]) for k, v in ROW_EDGE_READ.items()})
+    assert got == {"iso_b_org", "iso_b_count"}
+    js = run_js(f"console.log(JSON.stringify([...unusedRows({json.dumps(ROW_EDGE_FIELDS)},{json.dumps(ROW_EDGE_READ)})].sort()))")
+    assert js == sorted(got)

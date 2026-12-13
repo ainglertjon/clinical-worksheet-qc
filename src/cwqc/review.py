@@ -183,23 +183,35 @@ def row_key(f: dict) -> str | None:
 def unused_rows(fields: list[dict], readings: dict) -> set[str]:
     """Names of entries in table rows left completely unused: every entry of the row blank
     (checkboxes unchecked) and read with confidence. Such blanks are not missing entries;
-    they are still compared with the export, so a row the export has is still caught."""
+    they are still compared with the export, so a row the export has is still caught.
+    Never unused: a row with an N/A box (left unticked on a blank row, that is the omission
+    the box is for), and the first row of a table whose rows are all blank (a table needs at
+    least one row, or its N/A). Same rule as unusedRows() in web/index.html."""
     rows: dict[str, list[dict]] = {}
     for f in fields:
         k = row_key(f)
         if k:
             rows.setdefault(k, []).append(f)
-    out = set()
-    for group in rows.values():
+    na = na_links(fields)
+
+    def empty(f):
+        r = readings.get(f["name"])
+        if r is None or r.needs_review:
+            return False
+        return not is_checked(r.value) if f["type"] == "checkbox" else blank(r.value)
+
+    tables: dict[str, list] = {}
+    for k, group in rows.items():
         if len(group) < 2:
             continue
-        def empty(f):
-            r = readings.get(f["name"])
-            if r is None or r.needs_review:
-                return False
-            return not is_checked(r.value) if f["type"] == "checkbox" else blank(r.value)
-        if all(empty(f) for f in group):
-            out.update(f["name"] for f in group)
+        unused = not any(f["name"] in na for f in group) and all(empty(f) for f in group)
+        tables.setdefault(k.split("_")[0], []).append((group, unused))
+    out = set()
+    for lst in tables.values():
+        every = all(u for _, u in lst)
+        for i, (group, u) in enumerate(lst):
+            if u and not (every and i == 0):
+                out.update(f["name"] for f in group)
     return out
 
 
