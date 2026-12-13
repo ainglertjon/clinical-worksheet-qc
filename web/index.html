@@ -88,7 +88,7 @@ details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;alig
     <label class="drop" id="d1"><input type="file" id="f1" accept="application/pdf,image/png,image/jpeg,image/webp" multiple><span class="small muted">or drop it here</span></label>
     <div class="thumbs" id="t1"></div>
     <div class="acts"><button id="readFields" disabled>Define the fields again</button><span class="msg" id="m1"></span></div>
-    <div class="scroll"><table class="ft stack" id="fields" hidden><thead><tr><th>ID</th><th>Required</th><th>Label</th><th>Name</th><th>Type</th><th>Options</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div class="scroll"><table class="ft stack" id="fields" hidden><thead><tr><th>ID</th><th>Required</th><th>Label</th><th>Name</th><th>Type</th><th>Options</th><th>N/A box</th><th></th></tr></thead><tbody></tbody></table></div>
     <div class="acts" id="fieldActs" hidden><button id="addField">Add a field</button></div>
     <details><summary>Saved setups (worksheet types and cross-checks)</summary>
       <div class="acts"><input id="tplName" placeholder="Setup name" style="max-width:220px" aria-label="Setup name"><button id="saveTpl">Save</button>
@@ -314,8 +314,8 @@ async function define(f){f.busy=true;ready();fmsg(f,'msg1','Defining the fields�
   try{const imgs=f.blank.slice(0,await limit());
     const r=await ask(`The images are the pages, in order, of a BLANK paper worksheet. List every place where a person writes, circles, ticks or initials an entry.
 Reply with only a JSON object: {"title": the form's printed title, "fields": [one object per entry, in reading order]}
-Each field: {"name": unique snake_case id, "label": the printed label, "type": one of ${TYPES.join('|')}, "options": [the printed option texts] (choice only), "page": page number, "required": true or false, "box": [x0, y0, x1, y1]}
-Rules: a row of options where one is circled or ticked is ONE choice field. A single box to tick is a checkbox. In a table, make one field per cell, named like row_1_<column>. Include ID fields such as subject or specimen ID. Leave out printed headings, instructions and footers.
+Each field: {"name": unique snake_case id, "label": the printed label, "type": one of ${TYPES.join('|')}, "options": [the printed option texts] (choice only), "page": page number, "required": true or false, "box": [x0, y0, x1, y1], "na": name of its N/A checkbox (only for an entry that has one)}
+Rules: a row of options where one is circled or ticked is ONE choice field. A single box to tick is a checkbox. An N/A box that belongs to an entry (ticked instead of filling it in) is its own checkbox named <entry>_na, and the entry gives "na": that name. In a table, make one field per cell, named like row_1_<column>. Include ID fields such as subject or specimen ID. Leave out printed headings, instructions and footers.
 "required": false only when a blank is acceptable: free-text comments or notes, "other (specify)" lines, entries that apply only under a condition. Everything else true.
 "box": where the entry is written or marked (not its label), in % of the page width and height.
 Define everything: do not skip an entry because it seems minor (initials, dates, times, comment boxes, "N/A" boxes, corrections).${f.text?.lines.length?`
@@ -326,21 +326,25 @@ Example: {"title":"Gram Stain Worksheet","fields":[{"name":"specimen_id","label"
     if(/^Worksheet \d+$/.test(f.name)&&r?.title)f.name=String(r.title).slice(0,60);
     const seen=new Set();f.fields=list.map(x=>{let n=snake(x.name||x.label),k=n,i=2;while(seen.has(k))k=n+'_'+i++;seen.add(k);const type=TYPES.includes(x.type)?x.type:'text';
       return{name:k,label:String(x.label||k),type,options:Array.isArray(x.options)?x.options.map(String):[],page:Number.isInteger(x.page)?x.page:1,
-        required:typeof x.required==='boolean'?x.required:(type!=='checkbox'&&!OPTIONAL.test(k)),box:box(x.box)}});
+        required:typeof x.required==='boolean'?x.required:(type!=='checkbox'&&!OPTIONAL.test(k)),box:box(x.box),...(x.na?{na:snake(x.na)}:{})}});
     f.subject=(f.fields.find(x=>/subject|specimen|patient|participant|sample.?(id|no|num)|accession/i.test(x.name+' '+x.label))||{}).name||null;
     f.map={};fmsg(f,'msg1',`${f.fields.length} fields defined. Correct anything wrong; nothing else needs doing here.`);if(f===F())drawAll();else drawFormTabs();
     if(f.columns.length)match(f);nameSuggest();suggest(true)}catch(e){fmsg(f,'msg1',why(e),true)}finally{f.busy=false;ready()}}
 function drawFields(){const f=F(),tb=$('fields').tBodies[0];$('fields').hidden=$('fieldActs').hidden=!f.fields.length;
+  const nbox=f.fields.filter(x=>x.type==='checkbox').map(x=>x.name),auto=naLinks(f.fields.map(({na,...x})=>x));
+  const naCell=(x,i)=>x.type==='checkbox'?'<td></td>':`<td><select data-i="${i}" data-k="na" aria-label="N/A box for ${esc(x.label)}"><option value="">${auto[x.name]?esc('Auto: '+auto[x.name]):'None'}</option>${nbox.map(n=>`<option ${x.na===n?'selected':''}>${esc(n)}</option>`).join('')}</select></td>`;
   tb.innerHTML=f.fields.map((x,i)=>`<tr><td><input type="radio" name="subj" aria-label="Subject ID field" data-i="${i}" ${f.subject===x.name?'checked':''}></td>
   <td><input type="checkbox" data-i="${i}" data-k="required" aria-label="Required: flag when left blank" ${x.required?'checked':''}></td>
   <td><input data-i="${i}" data-k="label" value="${esc(x.label)}" aria-label="Label"></td><td><input data-i="${i}" data-k="name" value="${esc(x.name)}" aria-label="Name"></td>
   <td><select data-i="${i}" data-k="type" aria-label="Type">${TYPES.map(t=>`<option ${t===x.type?'selected':''}>${t}</option>`).join('')}</select></td>
-  <td><input data-i="${i}" data-k="options" value="${esc(x.options.join(', '))}" aria-label="Options, comma separated" ${x.type==='choice'?'':'disabled'}></td>
+  <td><input data-i="${i}" data-k="options" value="${esc(x.options.join(', '))}" aria-label="Options, comma separated" ${x.type==='choice'?'':'disabled'}></td>${naCell(x,i)}
   <td><button class="x" data-del="${i}" aria-label="Remove ${esc(x.label)}">✕</button></td></tr>`).join('');drawMap()}
 $('fields').addEventListener('change',e=>{const f=F(),t=e.target,i=+t.dataset.i;if(t.name==='subj'){f.subject=f.fields[i].name;return}
   const k=t.dataset.k;if(!k)return;const x=f.fields[i];if(k==='required'){x.required=t.checked;return}
+  if(k==='na'){if(t.value)x.na=t.value;else delete x.na;return}
   if(k==='options')x.options=t.value.split(',').map(s=>s.trim()).filter(Boolean);
   else if(k==='name'){const old=x.name;x.name=snake(t.value);if(f.map[old]!==undefined){f.map[x.name]=f.map[old];delete f.map[old]}if(f.subject===old)f.subject=x.name;
+    for(const y of f.fields)if(y.na===old)y.na=x.name;
     for(const c of S.checks)for(const s of [c.a,c.b])if(s.f===f.uid&&s.field===old)s.field=x.name}else x[k]=t.value;
   if(k==='type'||k==='name'){drawFields();drawChecks()}else{drawMap();drawChecks()}});
 $('fields').addEventListener('click',e=>{const d=e.target.dataset.del;if(d===undefined)return;F().fields.splice(+d,1);drawFields();drawChecks();drawFormTabs()});
@@ -352,7 +356,7 @@ const putTpls=o=>{try{localStorage.setItem(TK,JSON.stringify(o))}catch{}};
 function drawTpls(){const o=tpls();$('tplList').innerHTML='<option value="">Choose a saved setup</option>'+Object.keys(o).map(k=>`<option>${esc(k)}</option>`).join('')}
 const current=()=>({version:2,forms:S.forms.map(f=>({uid:f.uid,name:f.name,fields:f.fields,subject:f.subject,map:f.map})),checks:S.checks});
 const cleanField=x=>{const name=snake(x.name),type=TYPES.includes(x.type)?x.type:'text';return{name,label:String(x.label||x.name),type,options:Array.isArray(x.options)?x.options.map(String):[],
-  page:Number.isInteger(x.page)?x.page:1,required:typeof x.required==='boolean'?x.required:(type!=='checkbox'&&!OPTIONAL.test(name)),box:box(x.box)}};
+  page:Number.isInteger(x.page)?x.page:1,required:typeof x.required==='boolean'?x.required:(type!=='checkbox'&&!OPTIONAL.test(name)),box:box(x.box),...(x.na?{na:snake(x.na)}:{})}};
 function useTpl(t){const forms=Array.isArray(t?.forms)?t.forms:Array.isArray(t?.fields)?[{name:'Worksheet 1',fields:t.fields,subject:t.subject,map:t.map}]:null;
   if(!forms)throw new Error('That is not a saved setup.');const ids={};
   S.forms=forms.map(x=>{const f=newForm(String(x.name||'Worksheet'));ids[x.uid||'']=f.uid;f.fields=(x.fields||[]).map(cleanField);f.subject=x.subject||null;f.map=x.map&&typeof x.map==='object'?x.map:{};return f});
@@ -546,18 +550,36 @@ function same(a,b,x){const A=norm(a,x.type),B=norm(b,x.type);if(A.blank&&B.blank
   if(x.type==='choice'&&A.s.length>=2&&B.s.length>=2&&(A.s.startsWith(B.s)||B.s.startsWith(A.s)))return true;
   const strip=y=>y.replace(/[^a-z0-9+<>]/g,'');return strip(A.s)!==''&&strip(A.s)===strip(B.s)}
 const empty=v=>v===null||v===undefined||String(v).trim()==='';
-function compare(q,f){const r=q.read,sf=f.subject;let sid=sf?r[sf]?.value:null,rec=sid?f.records.get(normId(sid)):null;q.subjVia='worksheet';q.sid=sid;
-  if(!rec){const fn=normId(q.file.name.replace(/\.[^.]+$/,''));let best='';for(const k of f.records.keys())if(fn.includes(k)&&k.length>best.length)best=k;if(best){rec=f.records.get(best);q.subjVia='file name'}}
-  q.subj=rec?rec._id:(sid||q.file.name.replace(/\.[^.]+$/,''));
-  return f.fields.filter(x=>x.name!==sf).map(x=>{const v=r[x.name]||{},w=v.value??null,conf=typeof v.confidence==='number'?v.confidence:0,col=f.map[x.name];
-    let status,e='';if(col&&rec)e=rec[col]??'';
+// entry name -> its N/A checkbox. The setup's "na" wins; otherwise a checkbox named <base>_na (or na_<base>)
+// covers <base>, <base>_… and …_<base>. Same rule as na_links() in src/cwqc/review.py.
+function naLinks(fields){const boxes=new Set(fields.filter(x=>x.type==='checkbox').map(x=>x.name)),out={};
+  for(const x of fields)if(x.na&&boxes.has(x.na)&&x.na!==x.name)out[x.name]=x.na;
+  for(const b of [...boxes].sort()){const m=b.match(/^(?:(.+?)_na|na_(.+))$/),base=m&&(m[1]||m[2]);if(!base)continue;
+    for(const x of fields){const n=x.name;if(n in out||x.type==='checkbox')continue;if(n===base||n.startsWith(base+'_')||n.endsWith('_'+base))out[n]=b}}
+  return out}
+const conf01=v=>typeof v?.confidence==='number'?v.confidence:0;
+// One entry's status. read = {value, confidence}; naRead = the reading of its N/A box, if it has one.
+function entryStatus(x,read,naRead,col,rec,e){let w=read?.value??null,status=null,note='';const conf=conf01(read);
+  if(naRead&&conf>=.8){const ticked=TRUE.has(String(naRead.value??'').trim().toLowerCase());
+    if(empty(w)&&conf01(naRead)<.8){status='REVIEW';note='blank; its N/A box is unclear'}
+    else if(empty(w)&&!ticked){status='MISSING';note='blank and its N/A box is not ticked'}
+    else if(empty(w)){w='N/A';note='N/A box ticked'}
+    else if(ticked){status='REVIEW';note='an entry is written and its N/A box is also ticked'}}
+  if(!status){
     if(empty(w)&&x.required&&conf>=.8)status='MISSING';               // blank where an entry is required: a finding, export or not
     else if(!col)status='NOT_IN_EXPORT';else if(!rec)status='NO_RECORD';
-    else{const s=same(w,e,x);status=s==='blank'?'BLANK':conf<.8||String(w??'').includes(' | ')?'REVIEW':s?'MATCH':'MISMATCH'}
-    return{kind:'row',q,f,ws:q.file.name,type:f.name,subject:q.subj,field:x.name,label:x.label,x,rec,value:w??'',edc:e,column:col||'',status,conf,evidence:v.evidence||'',
+    else{const s=same(w,e,x);status=s==='blank'?'BLANK':conf<.8||String(w??'').includes(' | ')?'REVIEW':s?'MATCH':'MISMATCH'}}
+  return{status,value:w,note}}
+function compare(q,f){const na=naLinks(f.fields);const r=q.read,sf=f.subject;let sid=sf?r[sf]?.value:null,rec=sid?f.records.get(normId(sid)):null;q.subjVia='worksheet';q.sid=sid;
+  if(!rec){const fn=normId(q.file.name.replace(/\.[^.]+$/,''));let best='';for(const k of f.records.keys())if(fn.includes(k)&&k.length>best.length)best=k;if(best){rec=f.records.get(best);q.subjVia='file name'}}
+  q.subj=rec?rec._id:(sid||q.file.name.replace(/\.[^.]+$/,''));
+  return f.fields.filter(x=>x.name!==sf).map(x=>{const v=r[x.name]||{},conf=conf01(v),col=f.map[x.name];
+    let e='';if(col&&rec)e=rec[col]??'';
+    const {status,value:w,note}=entryStatus(x,v,na[x.name]?(r[na[x.name]]||{}):null,col,rec,e);
+    return{kind:'row',q,f,ws:q.file.name,type:f.name,subject:q.subj,field:x.name,label:x.label,x,rec,value:w??'',edc:e,column:col||'',status,conf,evidence:[note,v.evidence].filter(Boolean).join('; '),
       page:Number.isInteger(v.page)?v.page:x.page||1,box:box(v.box)||x.box}})}
 const tally=rows=>{const c={match:0,mismatch:0,review:0,missing:0,cmp:0};for(const r of rows){if(r.status==='MATCH')c.match++;if(r.status==='MISMATCH')c.mismatch++;if(r.status==='REVIEW')c.review++;if(r.status==='MISSING')c.missing++;
-  if(['MATCH','MISMATCH','REVIEW'].includes(r.status)||(r.status==='MISSING'&&r.column&&r.rec))c.cmp++}c.pct=c.cmp?Math.round(1000*c.match/c.cmp)/10:0;return c};
+  if(['MATCH','MISMATCH'].includes(r.status)||(['REVIEW','MISSING'].includes(r.status)&&r.column&&r.rec))c.cmp++}c.pct=c.cmp?Math.round(1000*c.match/c.cmp)/10:0;return c};
 
 // ---------- cross-checks, judged per subject on the worksheet readings
 function order(v){const s=String(v??'').trim();const d=date(s);if(d)return{k:'d',v:d};const t=time(s);if(t)return{k:'t',v:t};const n=parseFloat(s.replace(/[^0-9.\-]/g,''));return isFinite(n)&&/\d/.test(s)?{k:'n',v:n}:null}

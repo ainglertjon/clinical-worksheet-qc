@@ -161,3 +161,61 @@ def test_blank_required_entry_is_missing_even_without_export_column(tmp_path, mo
     sc = R.score(rows)
     assert sc["missing"] == 2 and sc["compared"] == 1 and sc["match"] == 0
     S.load_schema.cache_clear()
+
+
+def _na_form(tmp_path, monkeypatch, fields):
+    monkeypatch.setattr(S, "LIBRARY", tmp_path)
+    monkeypatch.setattr(M, "MAPS", tmp_path / "maps")
+    S.load_schema.cache_clear()
+    S.save_form("NA", {"title": "t", "pages": 1, "fields": fields})
+    x = tmp_path / "e.csv"
+    x.write_text("Subject,Comments\nDEMO-0001,plate re-read\n")
+    ex = E.load(x)
+    M.save("NA", ex.forms()[0], [{"field": "comments", "column": "Comments"}], "Subject")
+    return ex
+
+
+NA_FIELDS = [
+    {"name": "specimen_id", "label": "ID", "type": "text", "page": 1},
+    {"name": "row_1_morphology", "label": "Morphology", "type": "text", "page": 1},
+    {"name": "morphology_na", "label": "N/A", "type": "checkbox", "page": 1},
+    {"name": "comments", "label": "Comments", "type": "text", "page": 1},
+    {"name": "comments_na", "label": "N/A", "type": "checkbox", "page": 1},
+    {"name": "notes", "label": "Notes", "type": "text", "page": 1},
+]
+
+
+def test_na_links_match_the_web_page_rule():
+    fields = NA_FIELDS + [{"name": "rbc", "label": "RBC", "type": "text", "page": 1, "na": "box"},
+                          {"name": "box", "label": "N/A", "type": "checkbox", "page": 1},
+                          {"name": "wbc", "label": "WBC", "type": "text", "page": 1, "na": "nope"}]
+    assert R.na_links(fields) == {"row_1_morphology": "morphology_na", "comments": "comments_na", "rbc": "box"}
+
+
+@pytest.mark.parametrize("vals,want", [
+    ({"row_1_morphology": None, "morphology_na": "checked"}, {"row_1_morphology": "NOT_IN_EDC"}),
+    ({"row_1_morphology": None, "morphology_na": "unchecked"}, {"row_1_morphology": "MISSING"}),
+    ({"row_1_morphology": "GPC", "morphology_na": "checked"}, {"row_1_morphology": "REVIEW"}),
+    ({"comments": None, "comments_na": "unchecked"}, {"comments": "MISSING"}),
+    ({"comments": None, "comments_na": "checked"}, {"comments": "MISMATCH"}),  # export has a comment
+    ({"notes": None}, {"notes": "NOT_IN_EDC"}),                               # no N/A box: optional stays optional
+])
+def test_na_box_decides_whether_a_blank_is_answered(tmp_path, monkeypatch, vals, want):
+    ex = _na_form(tmp_path, monkeypatch, NA_FIELDS)
+    base = {"specimen_id": "DEMO-0001", "row_1_morphology": "GPC", "morphology_na": "unchecked",
+            "comments": "plate re-read", "comments_na": "unchecked", "notes": None}
+    rows = R.review_one(None, "NA", ex, subject="DEMO-0001", mock_values={**base, **vals})
+    st = {r.field: r.status for r in rows}
+    assert {k: st[k] for k in want} == want
+    S.load_schema.cache_clear()
+
+
+def test_template_keeps_valid_na_links_only():
+    form, warnings = T.clean({"title": "t", "fields": [
+        {"name": "specimen_id", "label": "ID", "type": "text", "page": 1},
+        {"name": "comments", "label": "Comments", "type": "text", "page": 1, "na": "Comments NA"},
+        {"name": "comments_na", "label": "N/A", "type": "checkbox", "page": 1},
+        {"name": "wbc", "label": "WBC", "type": "text", "page": 1, "na": "missing_box"}]}, pages=1)
+    by = {f["name"]: f for f in form["fields"]}
+    assert by["comments"]["na"] == "comments_na" and "na" not in by["wbc"]
+    assert any("missing_box" in w for w in warnings)
