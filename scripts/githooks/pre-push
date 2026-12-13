@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Refuse to push a branch whose commit has no recorded pass from scripts/dev/gates.sh.
+# Turn it on once per clone:  git config core.hooksPath scripts/githooks
+#
+# Deleting a branch, pushing a tag, or pushing a commit that is already on origin/main
+# is let through. Skipping the hook with --no-verify is the owner's decision only.
+set -u
+root="$(git rev-parse --show-toplevel)" || exit 1
+remote="${1:-origin}"
+none=0000000000000000000000000000000000000000
+refused=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -z "${local_sha:-}" ] && continue
+  [ "$local_sha" = "$none" ] && continue
+  case "$remote_ref" in refs/heads/*) ;; *) continue ;; esac
+  git merge-base --is-ancestor "$local_sha" "refs/remotes/$remote/main" 2>/dev/null && continue
+  if ! bash "$root/scripts/dev/gates.sh" --check "$local_sha" 2>/dev/null; then
+    echo "pre-push: not pushing ${remote_ref#refs/heads/}: $(git rev-parse --short "$local_sha") has no recorded pass. Run scripts/dev/gates.sh first." >&2
+    refused=1
+  fi
+done
+exit "$refused"
