@@ -39,7 +39,7 @@ class CrossResult:
     b: str
     a_value: str | None
     b_value: str | None
-    status: str      # PASS | FAIL | UNCHECKED
+    status: str      # PASS | FAIL | REVIEW (subject IDs one character apart) | UNCHECKED
     why: str
 
 
@@ -124,9 +124,14 @@ def evaluate(checks: list[dict], rows) -> list[CrossResult]:
     """rows: review Rows (sample, form, field, worksheet value, confidence). One result per check per subject."""
     from .schema import worksheet
 
+    from .export import norm_id
+
     readings: dict[str, dict[str, dict[str, tuple]]] = {}
+    shown: dict[str, str] = {}  # one subject however its ID is spelled (DEMO-0001, demo0001)
     for r in rows:
-        readings.setdefault(r.sample, {}).setdefault(r.form, {})[r.field] = (r.worksheet, r.confidence)
+        k = norm_id(r.sample)
+        shown.setdefault(k, r.sample)
+        readings.setdefault(k, {}).setdefault(r.form, {})[r.field] = (r.worksheet, r.confidence)
     types = {}
 
     def ftype(form, field):
@@ -152,6 +157,11 @@ def evaluate(checks: list[dict], rows) -> list[CrossResult]:
                 status, why = "UNCHECKED", "a reading is less than 80% sure; check the page"
             else:
                 status, why = judge(c, A[0], B[0], ftype(fa, c["a"]["field"]), ftype(fb, c["b"]["field"]))
-            out.append(CrossResult(subject, c.get("name") or f"{a_ref} {c['rel']} {b_ref}", a_ref, c["rel"], b_ref,
+                from .review import one_off
+                if (status == "FAIL" and c["rel"] == "same" and c["a"]["field"] == c["b"]["field"] == "specimen_id"
+                        and one_off(A[0], B[0])):
+                    # both are the subject ID, one character apart: still a problem, but likely a misread
+                    status, why = "REVIEW", why + ": one character apart, possibly a misread; check both pages"
+            out.append(CrossResult(shown[subject], c.get("name") or f"{a_ref} {c['rel']} {b_ref}", a_ref, c["rel"], b_ref,
                                    A[0] if A else None, B[0] if B else None, status, why))
     return out

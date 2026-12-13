@@ -267,3 +267,20 @@ def test_entry_missing_from_reading_and_compared_unsure_blank(tmp_path, monkeypa
     assert by["comments"].status == "REVIEW" and by["comments"].edc == "plate re-read"  # in the export: compared
     assert R.score(rows)["compared"] == 1 and R.score(rows)["review"] == 1
     S.load_schema.cache_clear()
+
+
+def test_close_id_is_matched_and_sent_to_review(tmp_path, monkeypatch):
+    from cwqc import crosscheck as C
+    ex = _na_form(tmp_path, monkeypatch, NA_FIELDS)  # the export has DEMO-0001
+    rows = R.review_one(None, "NA", ex, mock_values={"specimen_id": "DEMO-001", "row_1_morphology": "GPC",
+                                                      "morphology_na": "unchecked", "comments": "plate re-read",
+                                                      "comments_na": "unchecked"})
+    by = {r.field: r for r in rows}
+    assert by["specimen_id"].status == "REVIEW" and "one character apart" in by["specimen_id"].evidence
+    assert by["comments"].status == "MATCH" and E.norm_id(rows[0].sample) == "demo0001"
+    other = [R.Row("DEMO-0001", "GS", "specimen_id", "ID", "DEMO-0001", None, None, 0.95, "NOT_IN_EDC", "")]
+    check = [{"a": {"form": "GS", "field": "specimen_id"}, "rel": "same", "b": {"form": "NA", "field": "specimen_id"}}]
+    res = C.evaluate(check, rows + other)
+    assert [c.status for c in res] == ["REVIEW"]
+    R.write_workbook(rows + other, tmp_path / "r.xlsx", res)  # the workbook takes the new status
+    S.load_schema.cache_clear()
