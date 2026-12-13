@@ -326,13 +326,13 @@ Example: {"title":"Gram Stain Worksheet","fields":[{"name":"specimen_id","label"
     if(/^Worksheet \d+$/.test(f.name)&&r?.title)f.name=String(r.title).slice(0,60);
     const seen=new Set();f.fields=list.map(x=>{let n=snake(x.name||x.label),k=n,i=2;while(seen.has(k))k=n+'_'+i++;seen.add(k);const type=TYPES.includes(x.type)?x.type:'text';
       return{name:k,label:String(x.label||k),type,options:Array.isArray(x.options)?x.options.map(String):[],page:Number.isInteger(x.page)?x.page:1,
-        required:typeof x.required==='boolean'?x.required:(type!=='checkbox'&&!OPTIONAL.test(k)),box:box(x.box),...(x.na?{na:snake(x.na)}:{})}});
+        required:typeof x.required==='boolean'?x.required:(type!=='checkbox'&&!OPTIONAL.test(k)),box:box(x.box),...(x.na?{na:x.na==='-'?'-':snake(x.na)}:{})}});
     f.subject=(f.fields.find(x=>/subject|specimen|patient|participant|sample.?(id|no|num)|accession/i.test(x.name+' '+x.label))||{}).name||null;
     f.map={};fmsg(f,'msg1',`${f.fields.length} fields defined. Correct anything wrong; nothing else needs doing here.`);if(f===F())drawAll();else drawFormTabs();
     if(f.columns.length)match(f);nameSuggest();suggest(true)}catch(e){fmsg(f,'msg1',why(e),true)}finally{f.busy=false;ready()}}
 function drawFields(){const f=F(),tb=$('fields').tBodies[0];$('fields').hidden=$('fieldActs').hidden=!f.fields.length;
   const nbox=f.fields.filter(x=>x.type==='checkbox').map(x=>x.name),auto=naLinks(f.fields.map(({na,...x})=>x));
-  const naCell=(x,i)=>x.type==='checkbox'?'<td></td>':`<td><select data-i="${i}" data-k="na" aria-label="N/A box for ${esc(x.label)}"><option value="">${auto[x.name]?esc('Auto: '+auto[x.name]):'None'}</option>${nbox.map(n=>`<option ${x.na===n?'selected':''}>${esc(n)}</option>`).join('')}</select></td>`;
+  const naCell=(x,i)=>x.type==='checkbox'?'<td></td>':`<td><select data-i="${i}" data-k="na" aria-label="N/A box for ${esc(x.label)}"><option value="">${auto[x.name]?esc('Auto: '+auto[x.name]):'None'}</option>${auto[x.name]?`<option value="-" ${x.na==='-'?'selected':''}>None</option>`:''}${nbox.map(n=>`<option ${x.na===n?'selected':''}>${esc(n)}</option>`).join('')}</select></td>`;
   tb.innerHTML=f.fields.map((x,i)=>`<tr><td><input type="radio" name="subj" aria-label="Subject ID field" data-i="${i}" ${f.subject===x.name?'checked':''}></td>
   <td><input type="checkbox" data-i="${i}" data-k="required" aria-label="Required: flag when left blank" ${x.required?'checked':''}></td>
   <td><input data-i="${i}" data-k="label" value="${esc(x.label)}" aria-label="Label"></td><td><input data-i="${i}" data-k="name" value="${esc(x.name)}" aria-label="Name"></td>
@@ -346,8 +346,9 @@ $('fields').addEventListener('change',e=>{const f=F(),t=e.target,i=+t.dataset.i;
   else if(k==='name'){const old=x.name;x.name=snake(t.value);if(f.map[old]!==undefined){f.map[x.name]=f.map[old];delete f.map[old]}if(f.subject===old)f.subject=x.name;
     for(const y of f.fields)if(y.na===old)y.na=x.name;
     for(const c of S.checks)for(const s of [c.a,c.b])if(s.f===f.uid&&s.field===old)s.field=x.name}else x[k]=t.value;
+  if(k==='type'){if(x.type==='checkbox')delete x.na;else for(const y of f.fields)if(y.na===x.name)delete y.na}  // links only join an entry to a checkbox
   if(k==='type'||k==='name'){drawFields();drawChecks()}else{drawMap();drawChecks()}});
-$('fields').addEventListener('click',e=>{const d=e.target.dataset.del;if(d===undefined)return;F().fields.splice(+d,1);drawFields();drawChecks();drawFormTabs()});
+$('fields').addEventListener('click',e=>{const d=e.target.dataset.del;if(d===undefined)return;const f=F(),[gone]=f.fields.splice(+d,1);for(const y of f.fields)if(y.na===gone.name)delete y.na;drawFields();drawChecks();drawFormTabs()});
 $('addField').onclick=()=>{const f=F();f.fields.push({name:'field_'+(f.fields.length+1),label:'New field',type:'text',options:[],page:1,required:true,box:null});drawFields();drawFormTabs()};
 
 // saved setups (this browser only): every worksheet type, its column map, and the cross-checks
@@ -356,7 +357,7 @@ const putTpls=o=>{try{localStorage.setItem(TK,JSON.stringify(o))}catch{}};
 function drawTpls(){const o=tpls();$('tplList').innerHTML='<option value="">Choose a saved setup</option>'+Object.keys(o).map(k=>`<option>${esc(k)}</option>`).join('')}
 const current=()=>({version:2,forms:S.forms.map(f=>({uid:f.uid,name:f.name,fields:f.fields,subject:f.subject,map:f.map})),checks:S.checks});
 const cleanField=x=>{const name=snake(x.name),type=TYPES.includes(x.type)?x.type:'text';return{name,label:String(x.label||x.name),type,options:Array.isArray(x.options)?x.options.map(String):[],
-  page:Number.isInteger(x.page)?x.page:1,required:typeof x.required==='boolean'?x.required:(type!=='checkbox'&&!OPTIONAL.test(name)),box:box(x.box),...(x.na?{na:snake(x.na)}:{})}};
+  page:Number.isInteger(x.page)?x.page:1,required:typeof x.required==='boolean'?x.required:(type!=='checkbox'&&!OPTIONAL.test(name)),box:box(x.box),...(x.na?{na:x.na==='-'?'-':snake(x.na)}:{})}};
 function useTpl(t){const forms=Array.isArray(t?.forms)?t.forms:Array.isArray(t?.fields)?[{name:'Worksheet 1',fields:t.fields,subject:t.subject,map:t.map}]:null;
   if(!forms)throw new Error('That is not a saved setup.');const ids={};
   S.forms=forms.map(x=>{const f=newForm(String(x.name||'Worksheet'));ids[x.uid||'']=f.uid;f.fields=(x.fields||[]).map(cleanField);f.subject=x.subject||null;f.map=x.map&&typeof x.map==='object'?x.map:{};return f});
@@ -550,12 +551,18 @@ function same(a,b,x){const A=norm(a,x.type),B=norm(b,x.type);if(A.blank&&B.blank
   if(x.type==='choice'&&A.s.length>=2&&B.s.length>=2&&(A.s.startsWith(B.s)||B.s.startsWith(A.s)))return true;
   const strip=y=>y.replace(/[^a-z0-9+<>]/g,'');return strip(A.s)!==''&&strip(A.s)===strip(B.s)}
 const empty=v=>v===null||v===undefined||String(v).trim()==='';
-// entry name -> its N/A checkbox. The setup's "na" wins; otherwise a checkbox named <base>_na (or na_<base>)
-// covers <base>, <base>_… and …_<base>. Same rule as na_links() in src/cwqc/review.py.
-function naLinks(fields){const boxes=new Set(fields.filter(x=>x.type==='checkbox').map(x=>x.name)),out={};
-  for(const x of fields)if(x.na&&boxes.has(x.na)&&x.na!==x.name)out[x.name]=x.na;
-  for(const b of [...boxes].sort()){const m=b.match(/^(?:(.+?)_na|na_(.+))$/),base=m&&(m[1]||m[2]);if(!base)continue;
-    for(const x of fields){const n=x.name;if(n in out||x.type==='checkbox')continue;if(n===base||n.startsWith(base+'_')||n.endsWith('_'+base))out[n]=b}}
+// entry name -> its N/A checkbox. The setup's "na" wins ("-" = no N/A box). Otherwise a checkbox named
+// <base>_na (or na_<base>) covers the entry named exactly <base>; when <base> is a table row (row_2, isolate_b)
+// it covers every entry of that row. Anything looser links the wrong entries (time_na is not collection_time's box).
+// Same rule as na_links() in src/cwqc/review.py.
+const ROW_ID=/^(?:row|isolate|iso|line|org|organism)_[a-z0-9]+$/;
+function naLinks(fields){const boxes=new Set(fields.filter(x=>x.type==='checkbox').map(x=>x.name)),out={},off=new Set();
+  const entries=fields.filter(x=>x.type!=='checkbox');
+  for(const x of entries){if(x.na==='-')off.add(x.name);else if(x.na&&boxes.has(x.na))out[x.name]=x.na}
+  const base=b=>{const m=b.match(/^(?:(.+?)_na|na_(.+))$/);return m&&(m[1]||m[2])};
+  for(const b of boxes){const k=base(b);const x=k&&entries.find(x=>x.name===k);if(x&&!(x.name in out)&&!off.has(x.name))out[x.name]=b}
+  for(const b of [...boxes].sort()){const k=base(b);if(!k||!ROW_ID.test(k))continue;
+    for(const x of entries)if(x.name.startsWith(k+'_')&&!(x.name in out)&&!off.has(x.name))out[x.name]=b}
   return out}
 const conf01=v=>typeof v?.confidence==='number'?v.confidence:0;
 // One entry's status. read = {value, confidence}; naRead = the reading of its N/A box, if it has one.

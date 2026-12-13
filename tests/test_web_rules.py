@@ -49,13 +49,30 @@ F = lambda name, type="text", **k: {"name": name, "label": name, "type": type, "
 R = lambda value, confidence=0.95: {"value": value, "confidence": confidence}
 
 
+NA_LINK_FIELDS = [
+    F("specimen_id"), F("row_1_morphology", na="morphology_na"), F("row_2_morphology"), F("morphology_na", "checkbox"),
+    F("comments", required=False), F("comments_na", "checkbox"),
+    F("gs_comments", required=False), F("gs_comments_na", "checkbox"),       # exact name beats a looser match
+    F("time"), F("collection_time"), F("time_read"), F("time_na", "checkbox"),  # time_na is only time's box
+    F("row_3_qty"), F("row_3_org"), F("row_3_na", "checkbox"),                  # a row's N/A box covers the row
+    F("wbc", na="nope"), F("rbc", na="wbc_box"), F("wbc_box", "checkbox"),
+    F("squames", na="-"), F("squames_na", "checkbox"),                          # "-" turns the auto link off
+    F("flag", "checkbox", na="wbc_box"),                                        # a checkbox never has an N/A box
+]
+NA_LINKS = {"row_1_morphology": "morphology_na", "comments": "comments_na", "gs_comments": "gs_comments_na",
+            "time": "time_na", "row_3_qty": "row_3_na", "row_3_org": "row_3_na", "rbc": "wbc_box"}
+
+
 def test_na_links_explicit_and_by_name():
-    fields = [F("specimen_id"), F("row_1_morphology"), F("row_2_morphology"), F("morphology_na", "checkbox"),
-              F("comments", required=False), F("comments_na", "checkbox"),
-              F("wbc", na="nope"), F("rbc", na="wbc_box"), F("wbc_box", "checkbox")]
-    got = run_js(f"console.log(JSON.stringify(naLinks({json.dumps(fields)})))")
-    assert got == {"row_1_morphology": "morphology_na", "row_2_morphology": "morphology_na",
-                   "comments": "comments_na", "rbc": "wbc_box"}
+    got = run_js(f"console.log(JSON.stringify(naLinks({json.dumps(NA_LINK_FIELDS)})))")
+    assert got == NA_LINKS
+
+
+def test_python_reviewer_links_the_same_way():
+    import sys
+    sys.path.insert(0, str(ROOT / "src"))
+    from cwqc.review import na_links
+    assert na_links(NA_LINK_FIELDS) == NA_LINKS
 
 
 def test_na_box_ticked_counts_as_answered():

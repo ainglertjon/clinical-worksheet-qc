@@ -177,19 +177,23 @@ def _na_form(tmp_path, monkeypatch, fields):
 
 NA_FIELDS = [
     {"name": "specimen_id", "label": "ID", "type": "text", "page": 1},
-    {"name": "row_1_morphology", "label": "Morphology", "type": "text", "page": 1},
+    {"name": "row_1_morphology", "label": "Morphology", "type": "text", "page": 1, "na": "morphology_na"},
     {"name": "morphology_na", "label": "N/A", "type": "checkbox", "page": 1},
     {"name": "comments", "label": "Comments", "type": "text", "page": 1},
     {"name": "comments_na", "label": "N/A", "type": "checkbox", "page": 1},
     {"name": "notes", "label": "Notes", "type": "text", "page": 1},
 ]
+# The linking rule itself is tested against the web page's in tests/test_web_rules.py.
 
 
-def test_na_links_match_the_web_page_rule():
-    fields = NA_FIELDS + [{"name": "rbc", "label": "RBC", "type": "text", "page": 1, "na": "box"},
-                          {"name": "box", "label": "N/A", "type": "checkbox", "page": 1},
-                          {"name": "wbc", "label": "WBC", "type": "text", "page": 1, "na": "nope"}]
-    assert R.na_links(fields) == {"row_1_morphology": "morphology_na", "comments": "comments_na", "rbc": "box"}
+def test_na_rows_without_export_record_are_not_compared(tmp_path, monkeypatch):
+    ex = _na_form(tmp_path, monkeypatch, NA_FIELDS)
+    rows = R.review_one(None, "NA", ex, subject="DEMO-0009",  # not in the export
+                        mock_values={"specimen_id": "DEMO-0009", "comments": None, "comments_na": "unchecked"})
+    st = {r.field: r.status for r in rows}
+    assert st["comments"] == "MISSING"
+    assert R.score(rows)["compared"] == 0
+    S.load_schema.cache_clear()
 
 
 @pytest.mark.parametrize("vals,want", [
