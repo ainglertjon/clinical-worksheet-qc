@@ -264,12 +264,13 @@ def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_value
         if blank(r.value) and required(f) and not r.needs_review and f["name"] not in unused:
             # Nothing written where an entry is required: a finding whether or not the export has it.
             status = "MISSING"
-        elif blank(r.value) and required(f) and f["name"] not in unused:
+        elif blank(r.value) and (required(f) or nb) and f["name"] not in unused:
             # Blank but read with less than 80% confidence: never hidden, export column or not.
             status = "REVIEW"
             if m is None or rec is None:
                 edc = None
-            r = X.FieldReading(r.value, r.confidence, "; ".join(filter(None, ["blank, but less than 80% sure", r.evidence])))
+            note = "not read" if r.evidence == "not read" else "blank, but less than 80% sure"
+            r = X.FieldReading(r.value, r.confidence, "; ".join(filter(None, [note, r.evidence if r.evidence != "not read" else ""])))
         elif m is None:
             status, edc = "NOT_IN_EDC", None
         elif rec is None:

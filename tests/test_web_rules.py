@@ -203,3 +203,21 @@ def test_unsure_blank_goes_to_review_with_or_without_export():
 def test_entry_missing_from_the_reading_goes_to_review():
     st = statuses([F("specimen_id"), F("reader", "initials")], {"specimen_id": R("DEMO-0001")})
     assert st["reader"][0] == "REVIEW" and st["reader"][2] == "not read"
+
+
+def test_unsure_blank_with_an_na_box_goes_to_review():
+    fields = [F("specimen_id"), F("comments", required=False), F("comments_na", "checkbox")]
+    st = statuses(fields, {"comments": R(None, 0.5), "comments_na": R("unchecked")})
+    assert st["comments"][0] == "REVIEW"                        # optional, but it has an N/A box
+    st = statuses(fields, {"comments": R(None, 0.5), "comments_na": R("checked")})
+    assert st["comments"][0] == "REVIEW"                        # the box is ticked, but the blank is unsure
+
+
+def test_unsure_blank_counts_as_compared_only_with_column_and_record():
+    fields = [F("specimen_id"), F("count", "number")]
+    got = run_js(f"""
+const mk=(rec)=>{{const f={{fields:{json.dumps(fields)},subject:'specimen_id',map:{{count:'Count'}},
+  records:new Map(rec?[['demo0001',{{_id:'DEMO-0001',Count:'12'}}]]:[])}};
+  return tally(compare({{read:{{specimen_id:{{value:'DEMO-0001',confidence:.95}},count:{{value:null,confidence:.5}}}},file:{{name:'x.pdf'}}}},f))}};
+console.log(JSON.stringify([mk(true).cmp,mk(false).cmp,mk(true).review,mk(false).review]))""")
+    assert got == [1, 0, 1, 1]

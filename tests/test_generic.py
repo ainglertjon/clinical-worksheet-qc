@@ -252,3 +252,18 @@ def test_unsure_blank_goes_to_review_even_without_export_column(tmp_path, monkey
     assert st["reader"] == "REVIEW" and st["notes"] == "NOT_IN_EDC"
     assert R.score(rows)["compared"] == 0
     S.load_schema.cache_clear()
+
+
+def test_entry_missing_from_reading_and_compared_unsure_blank(tmp_path, monkeypatch):
+    from cwqc import extract as X
+    ex = _na_form(tmp_path, monkeypatch, [{"name": "specimen_id", "label": "ID", "type": "text", "page": 1},
+                                          {"name": "reader", "label": "Reader", "type": "initials", "page": 1},
+                                          {"name": "comments", "label": "Comments", "type": "text", "page": 1}])
+    real = X.FieldReading
+    monkeypatch.setattr(X, "FieldReading", lambda v, c, ev="": real(v, 0.5 if ev == "mock" and v is None else c, ev))
+    rows = R.review_one(None, "NA", ex, subject="DEMO-0001", mock_values={"specimen_id": "DEMO-0001", "comments": None})
+    by = {r.field: r for r in rows}
+    assert by["reader"].status == "REVIEW" and by["reader"].evidence == "not read"   # left out of the reading
+    assert by["comments"].status == "REVIEW" and by["comments"].edc == "plate re-read"  # in the export: compared
+    assert R.score(rows)["compared"] == 1 and R.score(rows)["review"] == 1
+    S.load_schema.cache_clear()
