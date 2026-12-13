@@ -269,18 +269,33 @@ def test_entry_missing_from_reading_and_compared_unsure_blank(tmp_path, monkeypa
     S.load_schema.cache_clear()
 
 
-def test_close_id_is_matched_and_sent_to_review(tmp_path, monkeypatch):
-    from cwqc import crosscheck as C
+def test_close_id_goes_to_review_but_is_not_matched(tmp_path, monkeypatch):
     ex = _na_form(tmp_path, monkeypatch, NA_FIELDS)  # the export has DEMO-0001
     rows = R.review_one(None, "NA", ex, mock_values={"specimen_id": "DEMO-001", "row_1_morphology": "GPC",
                                                       "morphology_na": "unchecked", "comments": "plate re-read",
                                                       "comments_na": "unchecked"})
     by = {r.field: r for r in rows}
-    assert by["specimen_id"].status == "REVIEW" and "one character apart" in by["specimen_id"].evidence
-    assert by["comments"].status == "MATCH" and E.norm_id(rows[0].sample) == "demo0001"
-    other = [R.Row("DEMO-0001", "GS", "specimen_id", "ID", "DEMO-0001", None, None, 0.95, "NOT_IN_EDC", "")]
-    check = [{"a": {"form": "GS", "field": "specimen_id"}, "rel": "same", "b": {"form": "NA", "field": "specimen_id"}}]
-    res = C.evaluate(check, rows + other)
-    assert [c.status for c in res] == ["REVIEW"]
-    R.write_workbook(rows + other, tmp_path / "r.xlsx", res)  # the workbook takes the new status
+    assert by["specimen_id"].status == "REVIEW" and "demo0001" in by["specimen_id"].evidence
+    assert by["comments"].status == "NO_RECORD" and R.score(rows)["compared"] == 0
     S.load_schema.cache_clear()
+
+
+def test_blank_id_is_missing_and_not_matched_by_file_name(tmp_path, monkeypatch):
+    ex = _na_form(tmp_path, monkeypatch, NA_FIELDS)
+    rows = R.review_one("DEMO-0002.pdf", "NA", ex, mock_values={"specimen_id": None, "comments": "x"})
+    by = {r.field: r for r in rows}
+    assert by["specimen_id"].status == "MISSING" and by["comments"].status == "NO_RECORD"
+    S.load_schema.cache_clear()
+
+
+def test_cross_checks_group_one_subject_and_review_close_ids(tmp_path):
+    from cwqc import crosscheck as C
+    row = lambda sample, form, value: R.Row(sample, form, "specimen_id", "ID", value, None, None, 0.95, "NOT_IN_EDC", "")
+    rows = [row("DEMO-0001", "GS", "DEMO-0001"), row("demo 0001", "AST", "DEMO-001")]
+    check = [{"a": {"form": "GS", "field": "specimen_id"}, "rel": "same", "b": {"form": "AST", "field": "specimen_id"}}]
+    res = C.evaluate(check, rows)
+    assert [(c.subject, c.status) for c in res] == [("DEMO-0001", "REVIEW")]
+    rows[1] = row("demo 0001", "AST", "DEMO-0002")                  # two characters apart: still fails
+    rows[0] = row("DEMO-0001", "GS", "DEMO-0011")
+    assert [c.status for c in C.evaluate(check, rows)] == ["FAIL"]
+    R.write_workbook(rows, tmp_path / "r.xlsx", res)              # the workbook takes the new status

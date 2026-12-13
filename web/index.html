@@ -598,18 +598,20 @@ function entryStatus(x,read,naRead,col,rec,e,unused=false){let w=read?.value??nu
 function oneOff(a,b){a=normId(a);b=normId(b);if(!a||!b||a===b||Math.abs(a.length-b.length)>1)return false;
   let i=0;while(i<a.length&&i<b.length&&a[i]===b[i])i++;
   return a.slice(i+1)===b.slice(i+1)||a.slice(i)===b.slice(i+1)||a.slice(i+1)===b.slice(i)}
-// The worksheet's own subject ID against the record it was matched to. Only problems get a row, with no export
+// The worksheet's own subject ID against the record it was matched to (near: the one record one character away
+// from an ID that matched none). Only problems get a row, with no export
 // column, so the agreement score is unchanged.
-function idStatus(sid,conf,rec,via){
+function idStatus(sid,conf,rec,via,near){
   if(empty(sid))return conf>=.8?['MISSING','no subject ID on the worksheet']:['REVIEW','subject ID blank, but less than 80% sure'];
-  if(!rec||normId(sid)===normId(rec._id))return null;
+  if(!rec)return near?['REVIEW',`no record for “${sid}”; the export has ${near}, one character away: possibly a misread, check the page (not matched to it)`]:null;
+  if(normId(sid)===normId(rec._id))return null;
   return oneOff(sid,rec._id)?['REVIEW',`ID read as “${sid}”; the export has ${rec._id}, one character apart (matched by ${via}): possibly a misread, check the page`]
     :['MISMATCH',`ID on the worksheet is “${sid}”, but it was matched to ${rec._id} by ${via}`]}
 function compare(q,f){const na=naLinks(f.fields),unused=unusedRows(f.fields,q.read);const r=q.read,sf=f.subject;let sid=sf?r[sf]?.value:null,rec=sid?f.records.get(normId(sid)):null;q.subjVia='worksheet';q.sid=sid;
   if(!rec){const fn=normId(q.file.name.replace(/\.[^.]+$/,''));let best='';for(const k of f.records.keys())if(fn.includes(k)&&k.length>best.length)best=k;if(best){rec=f.records.get(best);q.subjVia='file name'}}
-  if(!rec&&!empty(sid)){const near=[...f.records.keys()].filter(k=>oneOff(sid,k));if(near.length===1){rec=f.records.get(near[0]);q.subjVia='a close ID'}}
+  // an ID matching no record is never attached to a close one (it may be a different specimen); its ID row says so
   q.subj=rec?rec._id:(sid||q.file.name.replace(/\.[^.]+$/,''));
-  const xs=sf&&f.fields.find(x=>x.name===sf),sv=sf?r[sf]||{}:null,id=xs?idStatus(sid,conf01(sv),rec,q.subjVia):null;
+  const xs=sf&&f.fields.find(x=>x.name===sf),sv=sf?r[sf]||{}:null,near=!rec&&!empty(sid)?[...f.records.keys()].filter(k=>oneOff(sid,k)):[],id=xs?idStatus(sid,conf01(sv),rec,q.subjVia,near.length===1?f.records.get(near[0])._id:null):null;
   const idRow=id?[{kind:'row',q,f,ws:q.file.name,type:f.name,subject:q.subj,field:sf,label:xs.label,x:xs,rec,value:sid??'',edc:rec?._id??'',column:'',status:id[0],conf:conf01(sv),
     evidence:[id[1],sv.evidence].filter(Boolean).join('; '),page:Number.isInteger(sv.page)?sv.page:xs.page||1,box:box(sv.box)||xs.box}]:[];
   return idRow.concat(f.fields.filter(x=>x.name!==sf).map(x=>{const v=r[x.name]||{},conf=conf01(v),col=f.map[x.name];
@@ -709,7 +711,7 @@ $('dlXlsx').onclick=()=>{const wb=XLSX.utils.book_new(),c=tally(S.out);
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Worksheet','Type','Subject','Compared','Match','Mismatch','Review','Missing entries','Agreement %'],...[...new Set(S.out.map(r=>r.ws))].map(w=>{const rs=S.out.filter(r=>r.ws===w),t=tally(rs);return[w,rs[0].type,rs[0].subject,t.cmp,t.match,t.mismatch,t.review,t.missing,t.pct]}),[],['Total','','',c.cmp,c.match,c.mismatch,c.review,c.missing,c.pct]]),'Summary');
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(table()),'Review');if(S.cross.length)XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(crossTable()),'Cross-checks');
   save('worksheet-review.xlsx',new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})]))};
-$('copySum').onclick=async()=>{const c=tally(S.out),cf=S.cross.filter(x=>['FAIL','REVIEW'].includes(x.status));const t=[`Worksheet review: ${c.pct}% agreement (${c.match} of ${c.cmp} compared fields; ${c.mismatch} mismatch, ${c.review} to review); ${c.missing} required entries blank; ${cf.length} cross-checks failed`,
+$('copySum').onclick=async()=>{const c=tally(S.out),cf=S.cross.filter(x=>['FAIL','REVIEW'].includes(x.status)),cr=cf.filter(x=>x.status==='REVIEW').length;const t=[`Worksheet review: ${c.pct}% agreement (${c.match} of ${c.cmp} compared fields; ${c.mismatch} mismatch, ${c.review} to review); ${c.missing} required entries blank; ${cf.length-cr} cross-checks failed${cr?`, ${cr} to review`:''}`,
   ...S.out.filter(r=>['MISSING','MISMATCH','REVIEW'].includes(r.status)).map(r=>`- ${r.ws} / ${r.label}: worksheet "${r.value||'blank'}" vs export "${r.column?r.edc:'(not in export)'}" (${LBL[r.status]})`),
   ...cf.map(x=>`- ${x.subject} / ${x.c.name}: ${x.why}`)].join('\n');
   try{await navigator.clipboard.writeText(t);say('m4','Summary copied.')}catch{say('m4','Copy was blocked by the browser.',true)}};

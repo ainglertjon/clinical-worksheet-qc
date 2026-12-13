@@ -243,13 +243,13 @@ def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_value
     sid = subject or e.fields.get("specimen_id", X.FieldReading(None, 0)).value or Path(pdf).stem
     rec = ex.records.get((E.norm_id(sid), mp["export_form"]))
     close_id = None
-    if rec is None and not subject:
-        # One character off from exactly one record: matched, and the ID goes to review as a possible misread.
-        near = [k for k, form in ex.records if form == mp["export_form"] and one_off(sid, k)]
+    read_id = e.fields.get("specimen_id", X.FieldReading(None, 0)).value
+    if rec is None and not subject and not blank(read_id):
+        # One character off exactly one record: never matched to it (it may be a different specimen);
+        # the ID goes to review as a possible misread and every field stays "no record".
+        near = [k for k, form in ex.records if form == mp["export_form"] and one_off(read_id, k)]
         if len(near) == 1:
-            rec = ex.records[(near[0], mp["export_form"])]
-            close_id = rec.get(ex.subject_column.get(mp["export_form"]), near[0])
-            sid = close_id  # rows and cross-checks group under the record's ID
+            close_id = near[0]
     maps = {m["field"]: m for m in mp["mappings"] if m.get("column") or m.get("columns")}
     rows = []
     fields = worksheet(form_id)["fields"]
@@ -258,9 +258,9 @@ def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_value
     for f in fields:
         r = e.fields.get(f["name"]) or X.FieldReading(None, 0.0, "not read")
         if f["name"] == "specimen_id" and close_id is not None:
-            rows.append(Row(str(sid), form_id, f["name"], f["label"], r.value, close_id, None, round(r.confidence, 2),
-                            "REVIEW", f"ID read as {r.value!r}; the export has {close_id}, one character apart: "
-                                      "possibly a misread, check the page", True))
+            rows.append(Row(str(sid), form_id, f["name"], f["label"], r.value, None, None, round(r.confidence, 2),
+                            "REVIEW", f"no record for {r.value!r}; the export has {close_id}, one character away: "
+                                      "possibly a misread, check the page (not matched to it)", False))
             continue
         m = maps.get(f["name"])
         col = None if m is None else (m.get("column") or " | ".join(m["columns"]))

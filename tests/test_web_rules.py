@@ -249,10 +249,12 @@ console.log(JSON.stringify({{subj:q.subj,via:q.subjVia,rows:rows.map(r=>[r.statu
 def test_subject_id_checked_against_the_matched_record():
     got = id_rows("DEMO-001", "AST_DEMO-1001.pdf", ["DEMO-1001", "DEMO-1002"])   # the DEMO-1001 run's misread
     assert got["subj"] == "DEMO-1001" and got["rows"][0][0] == "REVIEW" and "one character apart" in got["rows"][0][1]
-    got = id_rows("DEMO-001", "scan7.pdf", ["DEMO-1001", "DEMO-2002"])           # no help from the file name
-    assert got["subj"] == "DEMO-1001" and got["via"] == "a close ID" and got["rows"][0][0] == "REVIEW"
-    got = id_rows("DEMO-001", "scan7.pdf", ["DEMO-1001", "DEMO-0001"])           # two close records: no guess
-    assert got["via"] == "worksheet" and got["rows"] == []
+    got = id_rows("DEMO-001", "scan7.pdf", ["DEMO-1001", "DEMO-2002"])           # no record: never attached to a close one
+    assert got["subj"] == "DEMO-001" and got["rows"][0][0] == "REVIEW" and "DEMO-1001" in got["rows"][0][1]
+    got = id_rows("DEMO-1002", "scan7.pdf", ["DEMO-1001"])                       # maybe another specimen: still not attached
+    assert got["subj"] == "DEMO-1002" and "not matched to it" in got["rows"][0][1]
+    got = id_rows("DEMO-001", "scan7.pdf", ["DEMO-1001", "DEMO-0001"])           # two close records: nothing to suggest
+    assert got["rows"] == []
     got = id_rows("DEMO-2002", "AST_DEMO-1001.pdf", ["DEMO-1001", "DEMO-2002X"])  # matched by file name, ID differs
     assert got["rows"][0][0] == "MISMATCH"
     assert id_rows(None, "AST_DEMO-1001.pdf", ["DEMO-1001"])["rows"][0][0] == "MISSING"
@@ -264,7 +266,7 @@ def test_id_rows_do_not_change_the_score():
     fields = [F("specimen_id"), F("count", "number")]
     got = run_js(f"""
 const f={{fields:{json.dumps(fields)},subject:'specimen_id',map:{{count:'Count'}},records:new Map([['demo1001',{{_id:'DEMO-1001',Count:'3'}}]])}};
-const t=tally(compare({{read:{{specimen_id:{{value:'DEMO-001',confidence:.95}},count:{{value:'3',confidence:.95}}}},file:{{name:'x.pdf'}}}},f));
+const t=tally(compare({{read:{{specimen_id:{{value:'DEMO-001',confidence:.95}},count:{{value:'3',confidence:.95}}}},file:{{name:'AST_DEMO-1001.pdf'}}}},f));
 console.log(JSON.stringify([t.cmp,t.match,t.review]))""")
     assert got == [1, 1, 1]
 
