@@ -555,7 +555,7 @@ const empty=v=>v===null||v===undefined||String(v).trim()==='';
 // <base>_na (or na_<base>) covers the entry named exactly <base>; when <base> is a table row (row_2, isolate_b)
 // it covers every entry of that row. Anything looser links the wrong entries (time_na is not collection_time's box).
 // Same rule as na_links() in src/cwqc/review.py.
-const ROW_ID=/^(?:row|isolate|iso|line|org|organism)_[a-z0-9]+$/;
+const ROW_ID=/^(?:row|isolate|iso|line|org|organism)_(?:[a-z]|\d+)$/;
 function naLinks(fields){const boxes=new Set(fields.filter(x=>x.type==='checkbox').map(x=>x.name)),out={},off=new Set();
   const entries=fields.filter(x=>x.type!=='checkbox');
   for(const x of entries){if(x.na==='-')off.add(x.name);else if(x.na&&boxes.has(x.na))out[x.name]=x.na}

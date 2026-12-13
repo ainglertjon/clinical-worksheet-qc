@@ -58,9 +58,11 @@ NA_LINK_FIELDS = [
     F("wbc", na="nope"), F("rbc", na="wbc_box"), F("wbc_box", "checkbox"),
     F("squames", na="-"), F("squames_na", "checkbox"),                          # "-" turns the auto link off
     F("flag", "checkbox", na="wbc_box"),                                        # a checkbox never has an N/A box
+    F("org_gram"), F("org_gram_stain"), F("org_gram_na", "checkbox"),          # org_gram is not a row id (one letter or number)
 ]
 NA_LINKS = {"row_1_morphology": "morphology_na", "comments": "comments_na", "gs_comments": "gs_comments_na",
-            "time": "time_na", "row_3_qty": "row_3_na", "row_3_org": "row_3_na", "rbc": "wbc_box"}
+            "time": "time_na", "row_3_qty": "row_3_na", "row_3_org": "row_3_na", "rbc": "wbc_box",
+            "org_gram": "org_gram_na"}
 
 
 def test_na_links_explicit_and_by_name():

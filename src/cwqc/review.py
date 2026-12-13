@@ -131,7 +131,7 @@ def blank(v) -> bool:
 
 
 _NA_NAME = re.compile(r"^(?:(.+?)_na|na_(.+))$")
-_ROW_ID = re.compile(r"^(?:row|isolate|iso|line|org|organism)_[a-z0-9]+$")
+_ROW_ID = re.compile(r"^(?:row|isolate|iso|line|org|organism)_(?:[a-z]|\d+)$")
 
 
 def na_links(fields: list[dict]) -> dict[str, str]:
