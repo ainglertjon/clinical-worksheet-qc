@@ -189,3 +189,17 @@ def test_python_reviewer_agrees_on_rows_that_are_never_unused():
     assert got == {"iso_b_org", "iso_b_count"}
     js = run_js(f"console.log(JSON.stringify([...unusedRows({json.dumps(ROW_EDGE_FIELDS)},{json.dumps(ROW_EDGE_READ)})].sort()))")
     assert js == sorted(got)
+# ---------- unsure blanks
+def test_unsure_blank_goes_to_review_with_or_without_export():
+    fields = [F("specimen_id"), F("reader", "initials"), F("count", "number"), F("comments", required=False)]
+    read = {"specimen_id": R("DEMO-0001"), "reader": R(None, 0.6), "count": R(None, 0.6), "comments": R(None, 0.4)}
+    st = statuses(fields, read, {"count": "Count"}, {"Count": ""})
+    assert st["reader"][0] == "REVIEW"                          # no export column: was hidden as "not in export"
+    assert st["count"][0] == "REVIEW"                           # export blank too: was "blank on both"
+    assert st["comments"][0] == "NOT_IN_EXPORT"                 # optional entries are unchanged
+    assert st["reader"][2].startswith("blank, but less than 80% sure")
+
+
+def test_entry_missing_from_the_reading_goes_to_review():
+    st = statuses([F("specimen_id"), F("reader", "initials")], {"specimen_id": R("DEMO-0001")})
+    assert st["reader"][0] == "REVIEW" and st["reader"][2] == "not read"
