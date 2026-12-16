@@ -593,16 +593,34 @@ function entryStatus(x,read,naRead,col,rec,e,unused=false){let w=read?.value??nu
     else if(!col)status='NOT_IN_EXPORT';else if(!rec)status='NO_RECORD';
     else{const s=same(w,e,x);status=s==='blank'?'BLANK':conf<.8||String(w??'').includes(' | ')?'REVIEW':s?'MATCH':'MISMATCH'}}
   return{status,value:w,note}}
+// Two different IDs one edit apart (a character dropped, added or changed): a possible misread, never a match.
+// Same rule as one_off() in src/cwqc/review.py.
+function oneOff(a,b){a=normId(a);b=normId(b);if(!a||!b||a===b||Math.abs(a.length-b.length)>1)return false;
+  let i=0;while(i<a.length&&i<b.length&&a[i]===b[i])i++;
+  return a.slice(i+1)===b.slice(i+1)||a.slice(i)===b.slice(i+1)||a.slice(i+1)===b.slice(i)}
+// The worksheet's own subject ID against the record it was matched to (near: the one record one character away
+// from an ID that matched none). Only problems get a row, with no export
+// column, so the agreement score is unchanged.
+function idStatus(sid,conf,rec,via,near){
+  if(empty(sid))return conf>=.8?['MISSING','no subject ID on the worksheet']:['REVIEW','subject ID blank, but less than 80% sure'];
+  if(!rec)return near?['REVIEW',`no record for “${sid}”; the export has ${near}, one character away: possibly a misread, check the page (not matched to it)`]:null;
+  if(normId(sid)===normId(rec._id))return null;
+  return oneOff(sid,rec._id)?['REVIEW',`ID read as “${sid}”; the export has ${rec._id}, one character apart (matched by ${via}): possibly a misread, check the page`]
+    :['MISMATCH',`ID on the worksheet is “${sid}”, but it was matched to ${rec._id} by ${via}`]}
 function compare(q,f){const na=naLinks(f.fields),unused=unusedRows(f.fields,q.read);const r=q.read,sf=f.subject;let sid=sf?r[sf]?.value:null,rec=sid?f.records.get(normId(sid)):null;q.subjVia='worksheet';q.sid=sid;
   if(!rec){const fn=normId(q.file.name.replace(/\.[^.]+$/,''));let best='';for(const k of f.records.keys())if(fn.includes(k)&&k.length>best.length)best=k;if(best){rec=f.records.get(best);q.subjVia='file name'}}
+  // an ID matching no record is never attached to a close one (it may be a different specimen); its ID row says so
   q.subj=rec?rec._id:(sid||q.file.name.replace(/\.[^.]+$/,''));
-  return f.fields.filter(x=>x.name!==sf).map(x=>{const v=r[x.name]||{},conf=conf01(v),col=f.map[x.name];
+  const xs=sf&&f.fields.find(x=>x.name===sf),sv=sf?r[sf]||{}:null,near=!rec&&!empty(sid)?[...f.records.keys()].filter(k=>oneOff(sid,k)):[],id=xs?idStatus(sid,conf01(sv),rec,q.subjVia,near.length===1?f.records.get(near[0])._id:null):null;
+  const idRow=id?[{kind:'row',q,f,ws:q.file.name,type:f.name,subject:q.subj,field:sf,label:xs.label,x:xs,rec,value:sid??'',edc:rec?._id??'',column:'',status:id[0],conf:conf01(sv),
+    evidence:[id[1],sv.evidence].filter(Boolean).join('; '),page:Number.isInteger(sv.page)?sv.page:xs.page||1,box:box(sv.box)||xs.box}]:[];
+  return idRow.concat(f.fields.filter(x=>x.name!==sf).map(x=>{const v=r[x.name]||{},conf=conf01(v),col=f.map[x.name];
     let e='';if(col&&rec)e=rec[col]??'';
     const {status,value:w,note}=entryStatus(x,v,na[x.name]?(r[na[x.name]]||{}):null,col,rec,e,unused.has(x.name));
     return{kind:'row',q,f,ws:q.file.name,type:f.name,subject:q.subj,field:x.name,label:x.label,x,rec,value:w??'',edc:e,column:col||'',status,conf,evidence:[note,v.evidence].filter(Boolean).join('; '),
-      page:Number.isInteger(v.page)?v.page:x.page||1,box:box(v.box)||x.box}})}
+      page:Number.isInteger(v.page)?v.page:x.page||1,box:box(v.box)||x.box}}))}
 const tally=rows=>{const c={match:0,mismatch:0,review:0,missing:0,cmp:0};for(const r of rows){if(r.status==='MATCH')c.match++;if(r.status==='MISMATCH')c.mismatch++;if(r.status==='REVIEW')c.review++;if(r.status==='MISSING')c.missing++;
-  if(['MATCH','MISMATCH'].includes(r.status)||(['REVIEW','MISSING'].includes(r.status)&&r.column&&r.rec))c.cmp++}c.pct=c.cmp?Math.round(1000*c.match/c.cmp)/10:0;return c};
+  if(r.column&&(['MATCH','MISMATCH'].includes(r.status)||(['REVIEW','MISSING'].includes(r.status)&&r.rec)))c.cmp++}c.pct=c.cmp?Math.round(1000*c.match/c.cmp)/10:0;return c};
 
 // ---------- cross-checks, judged per subject on the worksheet readings
 function order(v){const s=String(v??'').trim();const d=date(s);if(d)return{k:'d',v:d};const t=time(s);if(t)return{k:'t',v:t};const n=parseFloat(s.replace(/[^0-9.\-]/g,''));return isFinite(n)&&/\d/.test(s)?{k:'n',v:n}:null}
@@ -619,18 +637,20 @@ function crossCheck(){S.cross=[];const subj=new Map();
     const A=qa?.read[c.a.field],B=qb?.read[c.b.field];let status,why;
     if(!qa||!qb){status='UNCHECKED';why=`no ${!qa?byUid(c.a.f)?.name:byUid(c.b.f)?.name} worksheet for this subject`}
     else if((A&&A.confidence<.8)||(B&&B.confidence<.8)){status='UNCHECKED';why='a reading is less than 80% sure; check the page'}else[status,why]=judge(c,A,B,xa,xb);
+    // both entries are the subject ID and differ by one character: still a problem, but likely a misread
+    if(status==='FAIL'&&c.rel==='same'&&byUid(c.a.f)?.subject===c.a.field&&byUid(c.b.f)?.subject===c.b.field&&oneOff(A?.value,B?.value)){status='REVIEW';why+=': one character apart, possibly a misread; check both pages'}
     S.cross.push({kind:'cross',c,subject:g.id,status,why,a:{q:qa,x:xa,f:byUid(c.a.f),r:A},b:{q:qb,x:xb,f:byUid(c.b.f),r:B}})}}
 
 // ---------- results
 const LBL={MISSING:'Missing entry',MISMATCH:'Mismatch',REVIEW:'Review',MATCH:'Match',NO_RECORD:'No record',NOT_IN_EXPORT:'Not in export',BLANK:'Blank on both',FAIL:'Failed',PASS:'Passed',UNCHECKED:'Not checked'};
 const ISSUE=['MISSING','MISMATCH','REVIEW','NO_RECORD'];let filt='problems',shown=[],crossShown=[];
-function drawResults(){$('results').hidden=false;drawSugg();const c=tally(S.out),cf=S.cross.filter(x=>x.status==='FAIL').length;$('score').textContent=c.cmp?c.pct+'%':'–';
+function drawResults(){$('results').hidden=false;drawSugg();const c=tally(S.out),cf=S.cross.filter(x=>x.status==='FAIL').length,cr=S.cross.filter(x=>x.status==='REVIEW').length;$('score').textContent=c.cmp?c.pct+'%':'–';
   $('scoreLine').textContent=c.cmp?`${c.match} of ${c.cmp} compared fields agree with the export`:'No fields could be compared with the export';
-  $('missLine').textContent=[c.missing?`${c.missing} required ${c.missing>1?'entries were':'entry was'} left blank.`:'No required entries were left blank.',S.cross.length?`${cf} of ${S.cross.length} cross-checks failed.`:''].join(' ');
-  const n={};for(const r of S.out)n[r.status]=(n[r.status]||0)+1;$('counts').innerHTML=Object.keys(LBL).filter(k=>n[k]&&!['PASS','FAIL','UNCHECKED'].includes(k)).map(k=>`<span class="pill ${k}">${n[k]} ${LBL[k].toLowerCase()}</span>`).join('')+(cf?`<span class="pill FAIL">${cf} cross-check${cf>1?'s':''} failed</span>`:'');
+  $('missLine').textContent=[c.missing?`${c.missing} required ${c.missing>1?'entries were':'entry was'} left blank.`:'No required entries were left blank.',S.cross.length?`${cf} of ${S.cross.length} cross-checks failed${cr?`, ${cr} to review`:''}.`:''].join(' ');
+  const n={};for(const r of S.out)n[r.status]=(n[r.status]||0)+1;$('counts').innerHTML=Object.keys(LBL).filter(k=>n[k]&&!['PASS','FAIL','UNCHECKED'].includes(k)).map(k=>`<span class="pill ${k}">${n[k]} ${LBL[k].toLowerCase()}</span>`).join('')+(cf?`<span class="pill FAIL">${cf} cross-check${cf>1?'s':''} failed</span>`:'')+(cr?`<span class="pill REVIEW">${cr} cross-check${cr>1?'s':''} to review</span>`:'');
   const by=[...new Set(S.out.map(r=>r.ws))];$('perWs').tBodies[0].innerHTML=by.map(w=>{const rs=S.out.filter(r=>r.ws===w),t=tally(rs);
     return`<tr><td>${esc(w)}</td><td>${esc(rs[0].type)}</td><td>${esc(rs[0].subject)}</td><td class="num-r">${t.cmp}</td><td class="num-r">${t.match}</td><td class="num-r">${t.mismatch}</td><td class="num-r">${t.review}</td><td class="num-r">${t.missing}</td><td class="num-r">${t.cmp?t.pct+'%':'–'}</td></tr>`}).join('');
-  $('crossBox').hidden=!S.cross.length;const co={FAIL:0,UNCHECKED:1,PASS:2};crossShown=[...S.cross].sort((a,b)=>co[a.status]-co[b.status]);
+  $('crossBox').hidden=!S.cross.length;const co={FAIL:0,REVIEW:1,UNCHECKED:2,PASS:3};crossShown=[...S.cross].sort((a,b)=>co[a.status]-co[b.status]);
   $('crossRes').tBodies[0].innerHTML=crossShown.map((x,i)=>`<tr><td>${esc(x.subject)}</td><td>${esc(x.c.name)}<div class="small muted">${esc(refName(x.c.a))} ${esc(RELS[x.c.rel])} ${esc(refName(x.c.b))}</div></td>
     <td>${esc(x.a.r?.value??'blank')}</td><td>${esc(x.b.r?.value??'blank')}</td><td><span class="pill ${x.status}">${LBL[x.status]}</span></td><td class="small">${esc(x.why)}</td>
     <td>${x.a.q||x.b.q?`<button class="show" data-c="${i}" aria-label="Show both entries for ${esc(x.c.name)}">Show</button>`:''}</td></tr>`).join('');
@@ -691,7 +711,7 @@ $('dlXlsx').onclick=()=>{const wb=XLSX.utils.book_new(),c=tally(S.out);
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Worksheet','Type','Subject','Compared','Match','Mismatch','Review','Missing entries','Agreement %'],...[...new Set(S.out.map(r=>r.ws))].map(w=>{const rs=S.out.filter(r=>r.ws===w),t=tally(rs);return[w,rs[0].type,rs[0].subject,t.cmp,t.match,t.mismatch,t.review,t.missing,t.pct]}),[],['Total','','',c.cmp,c.match,c.mismatch,c.review,c.missing,c.pct]]),'Summary');
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(table()),'Review');if(S.cross.length)XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(crossTable()),'Cross-checks');
   save('worksheet-review.xlsx',new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})]))};
-$('copySum').onclick=async()=>{const c=tally(S.out),cf=S.cross.filter(x=>x.status==='FAIL');const t=[`Worksheet review: ${c.pct}% agreement (${c.match} of ${c.cmp} compared fields; ${c.mismatch} mismatch, ${c.review} to review); ${c.missing} required entries blank; ${cf.length} cross-checks failed`,
+$('copySum').onclick=async()=>{const c=tally(S.out),cf=S.cross.filter(x=>['FAIL','REVIEW'].includes(x.status)),cr=cf.filter(x=>x.status==='REVIEW').length;const t=[`Worksheet review: ${c.pct}% agreement (${c.match} of ${c.cmp} compared fields; ${c.mismatch} mismatch, ${c.review} to review); ${c.missing} required entries blank; ${cf.length-cr} cross-checks failed${cr?`, ${cr} to review`:''}`,
   ...S.out.filter(r=>['MISSING','MISMATCH','REVIEW'].includes(r.status)).map(r=>`- ${r.ws} / ${r.label}: worksheet "${r.value||'blank'}" vs export "${r.column?r.edc:'(not in export)'}" (${LBL[r.status]})`),
   ...cf.map(x=>`- ${x.subject} / ${x.c.name}: ${x.why}`)].join('\n');
   try{await navigator.clipboard.writeText(t);say('m4','Summary copied.')}catch{say('m4','Copy was blocked by the browser.',true)}};

@@ -221,3 +221,65 @@ const mk=(rec)=>{{const f={{fields:{json.dumps(fields)},subject:'specimen_id',ma
   return tally(compare({{read:{{specimen_id:{{value:'DEMO-0001',confidence:.95}},count:{{value:null,confidence:.5}}}},file:{{name:'x.pdf'}}}},f))}};
 console.log(JSON.stringify([mk(true).cmp,mk(false).cmp,mk(true).review,mk(false).review]))""")
     assert got == [1, 0, 1, 1]
+
+
+# ---------- the subject ID
+ID_CASES = [("DEMO-001", "DEMO-1001", True), ("DEMO-1001", "DEMO-1002", True), ("DEMO1001", "demo-1001", False),
+            ("DEMO-1001", "DEMO-1001X", True), ("DEMO-1001", "DEMO-2002", False), ("", "DEMO-1", False),
+            ("DEMO-0110", "DEMO-0101", False)]
+
+
+def test_one_off_matches_python():
+    import sys
+    sys.path.insert(0, str(ROOT / "src"))
+    from cwqc.review import one_off
+    js = run_js(f"console.log(JSON.stringify({json.dumps(ID_CASES)}.map(([a,b])=>oneOff(a,b))))")
+    assert js == [c[2] for c in ID_CASES] == [one_off(a, b) for a, b, _ in ID_CASES]
+
+
+def id_rows(sid, file, records, conf=0.95):
+    fields = [F("specimen_id"), F("count", "number")]
+    return run_js(f"""
+const f={{fields:{json.dumps(fields)},subject:'specimen_id',map:{{}},records:new Map({json.dumps(records)}.map(i=>[normId(i),{{_id:i}}]))}};
+const q={{read:{{specimen_id:{{value:{json.dumps(sid)},confidence:{conf}}},count:{{value:'3',confidence:.95}}}},file:{{name:{json.dumps(file)}}}}};
+const rows=compare(q,f).filter(r=>r.field==='specimen_id');
+console.log(JSON.stringify({{subj:q.subj,via:q.subjVia,rows:rows.map(r=>[r.status,r.evidence])}}))""")
+
+
+def test_subject_id_checked_against_the_matched_record():
+    got = id_rows("DEMO-001", "AST_DEMO-1001.pdf", ["DEMO-1001", "DEMO-1002"])   # the DEMO-1001 run's misread
+    assert got["subj"] == "DEMO-1001" and got["rows"][0][0] == "REVIEW" and "one character apart" in got["rows"][0][1]
+    got = id_rows("DEMO-001", "scan7.pdf", ["DEMO-1001", "DEMO-2002"])           # no record: never attached to a close one
+    assert got["subj"] == "DEMO-001" and got["rows"][0][0] == "REVIEW" and "DEMO-1001" in got["rows"][0][1]
+    got = id_rows("DEMO-1002", "scan7.pdf", ["DEMO-1001"])                       # maybe another specimen: still not attached
+    assert got["subj"] == "DEMO-1002" and "not matched to it" in got["rows"][0][1]
+    got = id_rows("DEMO-001", "scan7.pdf", ["DEMO-1001", "DEMO-0001"])           # two close records: nothing to suggest
+    assert got["rows"] == []
+    got = id_rows("DEMO-2002", "AST_DEMO-1001.pdf", ["DEMO-1001", "DEMO-2002X"])  # matched by file name, ID differs
+    assert got["rows"][0][0] == "MISMATCH"
+    assert id_rows(None, "AST_DEMO-1001.pdf", ["DEMO-1001"])["rows"][0][0] == "MISSING"
+    assert id_rows(None, "AST_DEMO-1001.pdf", ["DEMO-1001"], conf=0.5)["rows"][0][0] == "REVIEW"
+    assert id_rows("DEMO-1001", "x.pdf", ["DEMO-1001"])["rows"] == []           # exact: nothing to report
+
+
+def test_id_rows_do_not_change_the_score():
+    fields = [F("specimen_id"), F("count", "number")]
+    got = run_js(f"""
+const f={{fields:{json.dumps(fields)},subject:'specimen_id',map:{{count:'Count'}},records:new Map([['demo1001',{{_id:'DEMO-1001',Count:'3'}}]])}};
+const t=tally(compare({{read:{{specimen_id:{{value:'DEMO-001',confidence:.95}},count:{{value:'3',confidence:.95}}}},file:{{name:'AST_DEMO-1001.pdf'}}}},f));
+console.log(JSON.stringify([t.cmp,t.match,t.review]))""")
+    assert got == [1, 1, 1]
+
+
+def test_subject_id_cross_check_one_character_apart_is_review():
+    got = run_js("""
+const forms=[{uid:'w1',name:'GS',subject:'specimen_id',fields:[{name:'specimen_id',type:'text'},{name:'wf',type:'text'}]},
+             {uid:'w2',name:'AST',subject:'specimen_id',fields:[{name:'specimen_id',type:'text'},{name:'wf',type:'text'}]}];
+function byUid(u){return forms.find(f=>f.uid===u)}
+function ref(s){return{x:byUid(s.f)?.fields.find(x=>x.name===s.field)}}
+const rd=(id,wf)=>({specimen_id:{value:id,confidence:.95},wf:{value:wf,confidence:.95}});
+S.filled=[{form:'w1',subj:'DEMO-1001',read:rd('DEMO-1001','BAL')},{form:'w2',subj:'DEMO-1001',read:rd('DEMO-001','ETA')}];
+S.checks=[{name:'id',rel:'same',a:{f:'w1',field:'specimen_id'},b:{f:'w2',field:'specimen_id'}},
+          {name:'wf',rel:'same',a:{f:'w1',field:'wf'},b:{f:'w2',field:'wf'}}];
+crossCheck();console.log(JSON.stringify(S.cross.map(x=>x.status)))""")
+    assert got == ["REVIEW", "FAIL"]   # the workflow mismatch still fails

@@ -215,6 +215,18 @@ def unused_rows(fields: list[dict], readings: dict) -> set[str]:
     return out
 
 
+def one_off(a, b) -> bool:
+    """Two different IDs one edit apart (a character dropped, added or changed): a possible
+    misread, never a match. Same rule as oneOff() in web/index.html."""
+    a, b = E.norm_id(a), E.norm_id(b)
+    if not a or not b or a == b or abs(len(a) - len(b)) > 1:
+        return False
+    i = 0
+    while i < len(a) and i < len(b) and a[i] == b[i]:
+        i += 1
+    return a[i + 1:] == b[i + 1:] or a[i:] == b[i + 1:] or a[i + 1:] == b[i:]
+
+
 def is_checked(v) -> bool:
     return str(v or "").strip().lower() in TRUE | {"✓", "ticked", "on"}  # same set as the web page
 
@@ -230,6 +242,14 @@ def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_value
         e = X.extract(pdf, subject or Path(pdf).stem, form_id, client=client)
     sid = subject or e.fields.get("specimen_id", X.FieldReading(None, 0)).value or Path(pdf).stem
     rec = ex.records.get((E.norm_id(sid), mp["export_form"]))
+    close_id = None
+    read_id = e.fields.get("specimen_id", X.FieldReading(None, 0)).value
+    if rec is None and not subject and not blank(read_id):
+        # One character off exactly one record: never matched to it (it may be a different specimen);
+        # the ID goes to review as a possible misread and every field stays "no record".
+        near = [k for k, form in ex.records if form == mp["export_form"] and one_off(read_id, k)]
+        if len(near) == 1:
+            close_id = near[0]
     maps = {m["field"]: m for m in mp["mappings"] if m.get("column") or m.get("columns")}
     rows = []
     fields = worksheet(form_id)["fields"]
@@ -237,6 +257,11 @@ def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_value
     unused = unused_rows(fields, e.fields)
     for f in fields:
         r = e.fields.get(f["name"]) or X.FieldReading(None, 0.0, "not read")
+        if f["name"] == "specimen_id" and close_id is not None:
+            rows.append(Row(str(sid), form_id, f["name"], f["label"], r.value, None, None, round(r.confidence, 2),
+                            "REVIEW", f"no record for {r.value!r}; the export has {close_id}, one character away: "
+                                      "possibly a misread, check the page (not matched to it)", False))
+            continue
         m = maps.get(f["name"])
         col = None if m is None else (m.get("column") or " | ".join(m["columns"]))
         edc = edc_value(rec, m) if (m is not None and rec is not None) else None
@@ -341,8 +366,8 @@ def write_workbook(rows, out, cross=None):
     if cross:
         x = wb.create_sheet("Cross-checks")
         x.append(["Sample", "Check", "Entry A", "Rule", "Entry B", "A value", "B value", "Result", "Why"])
-        xf = {"PASS": "E2EFDA", "FAIL": "F8CBAD", "UNCHECKED": "D9D9D9"}
-        for c in sorted(cross, key=lambda c: ({"FAIL": 0, "UNCHECKED": 1, "PASS": 2}[c.status], c.subject)):
+        xf = {"PASS": "E2EFDA", "FAIL": "F8CBAD", "REVIEW": "FFE699", "UNCHECKED": "D9D9D9"}
+        for c in sorted(cross, key=lambda c: ({"FAIL": 0, "REVIEW": 1, "UNCHECKED": 2, "PASS": 3}[c.status], c.subject)):
             x.append([c.subject, c.name, c.a, C.RELS[c.rel], c.b, c.a_value, c.b_value, c.status, c.why])
             x.cell(x.max_row, 8).fill = PatternFill("solid", fgColor=xf[c.status])
         for c in x[1]:
@@ -408,9 +433,10 @@ def main(argv=None):
         cross = C.evaluate(C.load(a.checks), rows) if a.checks else []
         total = write_workbook(rows, a.out, cross)
         failed = sum(c.status == "FAIL" for c in cross)
+        to_review = sum(c.status == "REVIEW" for c in cross)
         print(f"\nScore {total['score']}%: {total['match']} of {total['compared']} compared fields match; "
               f"{total['mismatch']} mismatches, {total['review']} need review, {total['missing']} missing entries"
-              + (f", {failed} of {len(cross)} cross-checks failed" if cross else "") + f". -> {a.out}")
+              + (f", {failed} of {len(cross)} cross-checks failed" + (f", {to_review} to review" if to_review else "") if cross else "") + f". -> {a.out}")
 
 
 if __name__ == "__main__":
