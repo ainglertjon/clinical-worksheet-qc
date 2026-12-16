@@ -1,0 +1,113 @@
+"""The browser page's comparison rules (web/index.html), run under Node.
+
+The page is one HTML file, so this test cuts out its "comparing" and "cross-checks"
+sections (between the `// ---------- comparing` and `// ---------- results` markers) and
+runs them with small stand-ins for the page helpers they use. Node is required; CI's
+runner has it.
+"""
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+PAGE = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+START, END = "// ---------- comparing", "// ---------- results"
+STUBS = """
+const normId=s=>String(s??'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const box=b=>Array.isArray(b)&&b.length===4?b:null;
+const S={filled:[],checks:[],cross:[]};
+"""
+
+
+def run_js(body: str):
+    """Run `body` after the page's comparing code; it must end by printing JSON."""
+    node = shutil.which("node")
+    if not node:
+        pytest.fail("Node is needed to test the browser page's rules")
+    a, b = PAGE.index(START), PAGE.index(END)
+    script = STUBS + PAGE[a:b] + "\n" + body
+    out = subprocess.run([node, "-"], input=script, capture_output=True, text=True, encoding="utf-8")
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def statuses(fields, read, cols=None, rec=None):
+    """Status of each field (other than the subject) for one worksheet reading."""
+    form = {"fields": fields, "subject": "specimen_id", "map": cols or {},
+            "records": {"demo0001": {"_id": "DEMO-0001", **(rec or {})}} if rec is not None else {}}
+    return run_js(f"""
+const f={json.dumps(form)};f.records=new Map(Object.entries(f.records));
+const q={{read:{json.dumps(read)},file:{{name:'scan.pdf'}}}};
+console.log(JSON.stringify(Object.fromEntries(compare(q,f).map(r=>[r.field,[r.status,r.value,r.evidence]]))))""")
+
+
+F = lambda name, type="text", **k: {"name": name, "label": name, "type": type, "options": [], "page": 1,
+                                    "required": type != "checkbox", **k}
+R = lambda value, confidence=0.95: {"value": value, "confidence": confidence}
+
+
+NA_LINK_FIELDS = [
+    F("specimen_id"), F("row_1_morphology", na="morphology_na"), F("row_2_morphology"), F("morphology_na", "checkbox"),
+    F("comments", required=False), F("comments_na", "checkbox"),
+    F("gs_comments", required=False), F("gs_comments_na", "checkbox"),       # exact name beats a looser match
+    F("time"), F("collection_time"), F("time_read"), F("time_na", "checkbox"),  # time_na is only time's box
+    F("row_3_qty"), F("row_3_org"), F("row_3_na", "checkbox"),                  # a row's N/A box covers the row
+    F("wbc", na="nope"), F("rbc", na="wbc_box"), F("wbc_box", "checkbox"),
+    F("squames", na="-"), F("squames_na", "checkbox"),                          # "-" turns the auto link off
+    F("flag", "checkbox", na="wbc_box"),                                        # a checkbox never has an N/A box
+    F("org_gram"), F("org_gram_stain"), F("org_gram_na", "checkbox"),          # org_gram is not a row id (one letter or number)
+]
+NA_LINKS = {"row_1_morphology": "morphology_na", "comments": "comments_na", "gs_comments": "gs_comments_na",
+            "time": "time_na", "row_3_qty": "row_3_na", "row_3_org": "row_3_na", "rbc": "wbc_box",
+            "org_gram": "org_gram_na"}
+
+
+def test_na_links_explicit_and_by_name():
+    got = run_js(f"console.log(JSON.stringify(naLinks({json.dumps(NA_LINK_FIELDS)})))")
+    assert got == NA_LINKS
+
+
+def test_python_reviewer_links_the_same_way():
+    import sys
+    sys.path.insert(0, str(ROOT / "src"))
+    from cwqc.review import na_links
+    assert na_links(NA_LINK_FIELDS) == NA_LINKS
+
+
+def test_na_box_ticked_counts_as_answered():
+    fields = [F("specimen_id"), F("morphology"), F("morphology_na", "checkbox")]
+    st = statuses(fields, {"specimen_id": R("DEMO-0001"), "morphology": R(None), "morphology_na": R("checked")})
+    assert st["morphology"][0] == "NOT_IN_EXPORT" and st["morphology"][1] == "N/A"
+    assert st["morphology"][2].startswith("N/A box ticked")
+
+
+def test_blank_comment_without_na_tick_is_missing():
+    fields = [F("specimen_id"), F("comments", required=False), F("comments_na", "checkbox")]
+    st = statuses(fields, {"specimen_id": R("DEMO-0001"), "comments": R(None), "comments_na": R("unchecked")})
+    assert st["comments"][0] == "MISSING"
+    # without an N/A box, an optional comment may stay blank
+    st = statuses([F("specimen_id"), F("comments", required=False)], {"comments": R(None)})
+    assert st["comments"][0] == "NOT_IN_EXPORT"
+
+
+def test_na_box_unclear_or_contradicting_goes_to_review():
+    fields = [F("specimen_id"), F("morphology"), F("morphology_na", "checkbox")]
+    st = statuses(fields, {"morphology": R(None), "morphology_na": R("checked", 0.5)})
+    assert st["morphology"][0] == "REVIEW"
+    st = statuses(fields, {"morphology": R("GPC"), "morphology_na": R("checked")})
+    assert st["morphology"][0] == "REVIEW"
+
+
+def test_na_tick_still_compared_with_export():
+    fields = [F("specimen_id"), F("comments", required=False), F("comments_na", "checkbox")]
+    read = {"specimen_id": R("DEMO-0001"), "comments": R(None), "comments_na": R("checked")}
+    assert statuses(fields, read, {"comments": "Comments"}, {"Comments": "plate re-read"})["comments"][0] == "MISMATCH"
+    assert statuses(fields, read, {"comments": "Comments"}, {"Comments": ""})["comments"][0] == "BLANK"
+
+
+def test_required_blank_without_na_box_unchanged():
+    st = statuses([F("specimen_id"), F("reader", "initials")], {"reader": R(None)})
+    assert st["reader"][0] == "MISSING"

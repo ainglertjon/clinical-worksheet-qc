@@ -92,6 +92,7 @@ class Row:
     confidence: float
     status: str  # MATCH | MISMATCH | REVIEW | MISSING | NOT_IN_EDC | NO_RECORD
     evidence: str
+    record: bool = True  # the export has a record for this subject
 
 
 TRANSFORMS = {
@@ -129,6 +130,50 @@ def blank(v) -> bool:
     return v is None or str(v).strip() == ""
 
 
+_NA_NAME = re.compile(r"^(?:(.+?)_na|na_(.+))$")
+_ROW_ID = re.compile(r"^(?:row|isolate|iso|line|org|organism)_(?:[a-z]|\d+)$")
+
+
+def na_links(fields: list[dict]) -> dict[str, str]:
+    """Entry name -> name of the N/A checkbox that belongs to it.
+
+    The template's "na" wins ("-" = no N/A box). Otherwise a checkbox named <base>_na (or
+    na_<base>) covers the entry named exactly <base>; when <base> is a table row (row_2,
+    isolate_b) it covers every entry of that row. Anything looser links the wrong entries
+    (time_na is not collection_time's box). Same rule as naLinks() in web/index.html."""
+    boxes = [f["name"] for f in fields if f["type"] == "checkbox"]
+    entries = [f for f in fields if f["type"] != "checkbox"]
+    out, off = {}, set()
+    for f in entries:
+        if f.get("na") == "-":
+            off.add(f["name"])
+        elif f.get("na") in boxes:
+            out[f["name"]] = f["na"]
+
+    def base(b):
+        m = _NA_NAME.match(b)
+        return m and (m.group(1) or m.group(2))
+
+    names = {f["name"] for f in entries}
+    for b in boxes:
+        k = base(b)
+        if k in names and k not in out and k not in off:
+            out[k] = b
+    for b in sorted(boxes):
+        k = base(b)
+        if not k or not _ROW_ID.match(k):
+            continue
+        for f in entries:
+            n = f["name"]
+            if n.startswith(k + "_") and n not in out and n not in off:
+                out[n] = b
+    return out
+
+
+def is_checked(v) -> bool:
+    return str(v or "").strip().lower() in TRUE | {"✓", "ticked", "on"}  # same set as the web page
+
+
 def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_values=None) -> list[Row]:
     mp = M.load(form_id)
     if mp is None:
@@ -142,11 +187,31 @@ def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_value
     rec = ex.records.get((E.norm_id(sid), mp["export_form"]))
     maps = {m["field"]: m for m in mp["mappings"] if m.get("column") or m.get("columns")}
     rows = []
-    for f in worksheet(form_id)["fields"]:
+    fields = worksheet(form_id)["fields"]
+    na = na_links(fields)
+    for f in fields:
         r = e.fields.get(f["name"]) or X.FieldReading(None, 0.0, "not read")
         m = maps.get(f["name"])
         col = None if m is None else (m.get("column") or " | ".join(m["columns"]))
         edc = edc_value(rec, m) if (m is not None and rec is not None) else None
+        nb = na.get(f["name"])
+        box = (e.fields.get(nb) or X.FieldReading(None, 0.0, "not read")) if nb else None
+        if box is not None and not r.needs_review:
+            # The entry has its own N/A box: a blank is answered only when that box is ticked.
+            if blank(r.value) and box.needs_review:
+                rows.append(Row(str(sid), form_id, f["name"], f["label"], r.value, edc, col, round(box.confidence, 2),
+                                "REVIEW", f"blank; its N/A box ({nb}) is unclear: {box.evidence}".strip(": "), rec is not None))
+                continue
+            if blank(r.value) and not is_checked(box.value):
+                rows.append(Row(str(sid), form_id, f["name"], f["label"], r.value, edc, col, round(r.confidence, 2),
+                                "MISSING", f"blank and its N/A box ({nb}) is not ticked", rec is not None))
+                continue
+            if blank(r.value):
+                r = X.FieldReading("N/A", r.confidence, f"N/A box ({nb}) ticked; {r.evidence}".strip("; "))
+            elif is_checked(box.value):
+                rows.append(Row(str(sid), form_id, f["name"], f["label"], r.value, edc, col, round(r.confidence, 2),
+                                "REVIEW", f"an entry is written and its N/A box ({nb}) is also ticked", rec is not None))
+                continue
         if blank(r.value) and required(f) and not r.needs_review:
             # Nothing written where an entry is required: a finding whether or not the export has it.
             status = "MISSING"
@@ -160,15 +225,15 @@ def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_value
             else:
                 status = "MATCH" if same(r.value, edc, f["type"]) else "MISMATCH"
         rows.append(Row(str(sid), form_id, f["name"], f["label"], r.value, edc, col,
-                        round(r.confidence, 2), status, r.evidence))
+                        round(r.confidence, 2), status, r.evidence, rec is not None))
     return rows
 
 
 def score(rows):
     """Agreement = matches / fields compared with the export (a blank entry the export has
     counts as compared and not matching). Missing = required entries left blank, export or not."""
-    compared = [r for r in rows if r.status in ("MATCH", "MISMATCH", "REVIEW")
-                or (r.status == "MISSING" and r.column)]
+    compared = [r for r in rows if r.status in ("MATCH", "MISMATCH")
+                or (r.status in ("REVIEW", "MISSING") and r.column and r.record)]
     match = sum(r.status == "MATCH" for r in compared)
     return {
         "fields_read": len(rows),

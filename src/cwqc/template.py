@@ -36,6 +36,8 @@ List every place a person writes, circles or checks something, in reading order,
   written, as [x0, y0, x1, y1] in % of the page; printed-text positions help place it.
 - Define everything; the user removes what they do not need. Do not skip initials, dates,
   times, N/A boxes or comment lines because they seem minor.
+- An N/A box that belongs to an entry (ticked instead of writing it) is its own checkbox
+  field named <entry>_na, and the entry gives "na": that checkbox's name.
 - If printed text from the page is given, use it for the exact spelling of labels and options;
   it can contain reading errors, and the images decide what is a field."""
 
@@ -87,6 +89,8 @@ def _tool():
                                         "lines, entries that apply only under a condition"},
             "box": {"type": "array", "items": {"type": "number"},
                     "description": "where the entry is written: [x0, y0, x1, y1] in % of page width/height"},
+            "na": {"type": "string",
+                   "description": "name of the N/A checkbox ticked instead of filling in this entry, if it has one"},
         },
         "required": ["name", "label", "type", "page"],
     }
@@ -161,7 +165,13 @@ def clean(raw: dict, pages: int) -> tuple[dict, list[str]]:
         if opts and t in ("choice", "multi"):
             g["options"] = opts
             g["mark"] = f.get("mark") if f.get("mark") in ("circle", "check") else "check"
+        if f.get("na"):
+            g["na"] = _snake(str(f["na"]))
         fields.append(g)
+    boxes = {g["name"] for g in fields if g["type"] == "checkbox"}
+    for g in fields:  # an N/A link must name a checkbox on this form
+        if "na" in g and (g["na"] not in boxes or g["na"] == g["name"]):
+            warnings.append(f"{g['name']}: N/A box {g.pop('na')!r} is not a checkbox on this form, link dropped")
     if "specimen_id" not in seen:
         warnings.append("no specimen_id field found; add one so worksheets can be matched to the export")
     form = {"title": str(raw.get("title") or "Untitled worksheet"), "pages": pages, "fields": fields}
