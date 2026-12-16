@@ -565,24 +565,39 @@ function naLinks(fields){const boxes=new Set(fields.filter(x=>x.type==='checkbox
     for(const x of entries)if(x.name.startsWith(k+'_')&&!(x.name in out)&&!off.has(x.name))out[x.name]=b}
   return out}
 const conf01=v=>typeof v?.confidence==='number'?v.confidence:0;
-// One entry's status. read = {value, confidence}; naRead = the reading of its N/A box, if it has one.
-function entryStatus(x,read,naRead,col,rec,e){let w=read?.value??null,status=null,note='';const conf=conf01(read);
-  if(naRead&&conf>=.8){const ticked=TRUE.has(String(naRead.value??'').trim().toLowerCase());
+// The table row an entry belongs to, from its name: row_2_*, isolate_b_*, iso_c_* (the names step 1 gives
+// table cells). Same rule as row_key() in src/cwqc/review.py.
+const ROW_NAME=new RegExp('^('+ROW_ID.source.slice(1,-1)+')_'),rowKey=x=>(x.name.match(ROW_NAME)||[])[1]||null;
+// Entries of table rows left completely unused: every entry of the row blank (checkboxes unticked) and read
+// with confidence. Their blanks are not missing entries; they are still compared with the export.
+// Never unused: a row with an N/A box (left unticked on a blank row, that is the omission the box is for),
+// and the first row of a table whose rows are all blank (a table needs at least one row, or its N/A).
+// Same rule as unused_rows() in src/cwqc/review.py.
+function unusedRows(fields,read){const rows=new Map(),out=new Set(),na=naLinks(fields),tables=new Map();
+  for(const x of fields){const k=rowKey(x);if(k){if(!rows.has(k))rows.set(k,[]);rows.get(k).push(x)}}
+  const blankRow=g=>g.every(x=>{const v=read[x.name];if(!v||conf01(v)<.8)return false;return x.type==='checkbox'?!TRUE.has(String(v.value??'').trim().toLowerCase()):empty(v.value)});
+  for(const [k,g] of rows){if(g.length<2)continue;const t=k.split('_')[0];if(!tables.has(t))tables.set(t,[]);tables.get(t).push([g,!g.some(x=>x.name in na)&&blankRow(g)])}
+  for(const list of tables.values()){const all=list.every(([,u])=>u);list.forEach(([g,u],i)=>{if(u&&!(all&&i===0))g.forEach(x=>out.add(x.name))})}
+  return out}
+// One entry's status. read = {value, confidence}; naRead = the reading of its N/A box, if it has one;
+// unused = the entry is in a table row left completely unused.
+function entryStatus(x,read,naRead,col,rec,e,unused=false){let w=read?.value??null,status=null,note=unused?'unused table row':'';const conf=conf01(read);
+  if(naRead&&conf>=.8&&!unused){const ticked=TRUE.has(String(naRead.value??'').trim().toLowerCase());
     if(empty(w)&&conf01(naRead)<.8){status='REVIEW';note='blank; its N/A box is unclear'}
     else if(empty(w)&&!ticked){status='MISSING';note='blank and its N/A box is not ticked'}
     else if(empty(w)){w='N/A';note='N/A box ticked'}
     else if(ticked){status='REVIEW';note='an entry is written and its N/A box is also ticked'}}
   if(!status){
-    if(empty(w)&&x.required&&conf>=.8)status='MISSING';               // blank where an entry is required: a finding, export or not
+    if(empty(w)&&x.required&&conf>=.8&&!unused)status='MISSING';      // blank where an entry is required: a finding, export or not
     else if(!col)status='NOT_IN_EXPORT';else if(!rec)status='NO_RECORD';
     else{const s=same(w,e,x);status=s==='blank'?'BLANK':conf<.8||String(w??'').includes(' | ')?'REVIEW':s?'MATCH':'MISMATCH'}}
   return{status,value:w,note}}
-function compare(q,f){const na=naLinks(f.fields);const r=q.read,sf=f.subject;let sid=sf?r[sf]?.value:null,rec=sid?f.records.get(normId(sid)):null;q.subjVia='worksheet';q.sid=sid;
+function compare(q,f){const na=naLinks(f.fields),unused=unusedRows(f.fields,q.read);const r=q.read,sf=f.subject;let sid=sf?r[sf]?.value:null,rec=sid?f.records.get(normId(sid)):null;q.subjVia='worksheet';q.sid=sid;
   if(!rec){const fn=normId(q.file.name.replace(/\.[^.]+$/,''));let best='';for(const k of f.records.keys())if(fn.includes(k)&&k.length>best.length)best=k;if(best){rec=f.records.get(best);q.subjVia='file name'}}
   q.subj=rec?rec._id:(sid||q.file.name.replace(/\.[^.]+$/,''));
   return f.fields.filter(x=>x.name!==sf).map(x=>{const v=r[x.name]||{},conf=conf01(v),col=f.map[x.name];
     let e='';if(col&&rec)e=rec[col]??'';
-    const {status,value:w,note}=entryStatus(x,v,na[x.name]?(r[na[x.name]]||{}):null,col,rec,e);
+    const {status,value:w,note}=entryStatus(x,v,na[x.name]?(r[na[x.name]]||{}):null,col,rec,e,unused.has(x.name));
     return{kind:'row',q,f,ws:q.file.name,type:f.name,subject:q.subj,field:x.name,label:x.label,x,rec,value:w??'',edc:e,column:col||'',status,conf,evidence:[note,v.evidence].filter(Boolean).join('; '),
       page:Number.isInteger(v.page)?v.page:x.page||1,box:box(v.box)||x.box}})}
 const tally=rows=>{const c={match:0,mismatch:0,review:0,missing:0,cmp:0};for(const r of rows){if(r.status==='MATCH')c.match++;if(r.status==='MISMATCH')c.mismatch++;if(r.status==='REVIEW')c.review++;if(r.status==='MISSING')c.missing++;

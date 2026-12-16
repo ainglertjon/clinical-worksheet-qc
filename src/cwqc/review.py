@@ -170,6 +170,51 @@ def na_links(fields: list[dict]) -> dict[str, str]:
     return out
 
 
+_ROW_NAME = re.compile(r"^(" + _ROW_ID.pattern[1:-1] + r")_")  # row_2_qty -> row_2
+
+
+def row_key(f: dict) -> str | None:
+    """The table row an entry belongs to, from its name: row_2_*, isolate_b_*, iso_c_* (the
+    names the template gives table cells). Same rule as rowKey() in web/index.html."""
+    m = _ROW_NAME.match(f["name"])
+    return m.group(1) if m else None
+
+
+def unused_rows(fields: list[dict], readings: dict) -> set[str]:
+    """Names of entries in table rows left completely unused: every entry of the row blank
+    (checkboxes unchecked) and read with confidence. Such blanks are not missing entries;
+    they are still compared with the export, so a row the export has is still caught.
+    Never unused: a row with an N/A box (left unticked on a blank row, that is the omission
+    the box is for), and the first row of a table whose rows are all blank (a table needs at
+    least one row, or its N/A). Same rule as unusedRows() in web/index.html."""
+    rows: dict[str, list[dict]] = {}
+    for f in fields:
+        k = row_key(f)
+        if k:
+            rows.setdefault(k, []).append(f)
+    na = na_links(fields)
+
+    def empty(f):
+        r = readings.get(f["name"])
+        if r is None or r.needs_review:
+            return False
+        return not is_checked(r.value) if f["type"] == "checkbox" else blank(r.value)
+
+    tables: dict[str, list] = {}
+    for k, group in rows.items():
+        if len(group) < 2:
+            continue
+        unused = not any(f["name"] in na for f in group) and all(empty(f) for f in group)
+        tables.setdefault(k.split("_")[0], []).append((group, unused))
+    out = set()
+    for lst in tables.values():
+        every = all(u for _, u in lst)
+        for i, (group, u) in enumerate(lst):
+            if u and not (every and i == 0):
+                out.update(f["name"] for f in group)
+    return out
+
+
 def is_checked(v) -> bool:
     return str(v or "").strip().lower() in TRUE | {"✓", "ticked", "on"}  # same set as the web page
 
@@ -189,6 +234,7 @@ def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_value
     rows = []
     fields = worksheet(form_id)["fields"]
     na = na_links(fields)
+    unused = unused_rows(fields, e.fields)
     for f in fields:
         r = e.fields.get(f["name"]) or X.FieldReading(None, 0.0, "not read")
         m = maps.get(f["name"])
@@ -196,7 +242,10 @@ def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_value
         edc = edc_value(rec, m) if (m is not None and rec is not None) else None
         nb = na.get(f["name"])
         box = (e.fields.get(nb) or X.FieldReading(None, 0.0, "not read")) if nb else None
-        if box is not None and not r.needs_review:
+        if f["name"] in unused:
+            # A table row left completely unused: its blanks are not missing entries (still compared below).
+            r = X.FieldReading(r.value, r.confidence, "; ".join(filter(None, ["unused table row", r.evidence])))
+        elif box is not None and not r.needs_review:
             # The entry has its own N/A box: a blank is answered only when that box is ticked.
             if blank(r.value) and box.needs_review:
                 rows.append(Row(str(sid), form_id, f["name"], f["label"], r.value, edc, col, round(box.confidence, 2),
@@ -212,7 +261,7 @@ def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_value
                 rows.append(Row(str(sid), form_id, f["name"], f["label"], r.value, edc, col, round(r.confidence, 2),
                                 "REVIEW", f"an entry is written and its N/A box ({nb}) is also ticked", rec is not None))
                 continue
-        if blank(r.value) and required(f) and not r.needs_review:
+        if blank(r.value) and required(f) and not r.needs_review and f["name"] not in unused:
             # Nothing written where an entry is required: a finding whether or not the export has it.
             status = "MISSING"
         elif m is None:
