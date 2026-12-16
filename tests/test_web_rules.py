@@ -151,6 +151,27 @@ console.log(JSON.stringify({json.dumps([[c[0], c[1], c[2]] for c in ROW_NA_CASES
     assert js == got
 
 
+def test_an_entrys_own_box_is_never_its_rows_box():
+    # row_1_organism_na is the organism's N/A, though its name fits the row-box pattern
+    fields = [F("specimen_id"), F("row_1_organism"), F("row_1_count", "number"), F("row_1_bin"),
+              F("row_1_organism_na", "checkbox", label="N/A")]
+    read = {"specimen_id": R("DEMO-0001"), "row_1_organism": R(None), "row_1_count": R(None),
+            "row_1_bin": R(None), "row_1_organism_na": R("checked")}
+    st = statuses(fields, read)
+    assert (st["row_1_organism"][0], st["row_1_count"][0], st["row_1_bin"][0]) == ("NOT_IN_EXPORT", "MISSING", "MISSING")
+    import sys
+    sys.path.insert(0, str(ROOT / "src"))
+    from cwqc.review import row_na_boxes
+    assert row_na_boxes(fields) == {} == run_js(f"console.log(JSON.stringify(rowNaBoxes({json.dumps(fields)})))")
+
+
+def test_a_written_entry_in_a_row_marked_na_goes_to_review():
+    read = {"specimen_id": R("DEMO-0001"), "row_3_count": R("150"), "row_3_bin": R(None),
+            "row_3_bin_na": R("unchecked"), "row_3_isolate_na": R("checked"), "row_3_utc": R("unchecked")}
+    st = statuses(ROW_NA_FIELDS, read)
+    assert st["row_3_count"][0] == "REVIEW" and st["row_3_bin"][0] == "NOT_IN_EXPORT"
+
+
 def test_required_blank_without_na_box_unchanged():
     st = statuses([F("specimen_id"), F("reader", "initials")], {"reader": R(None)})
     assert st["reader"][0] == "MISSING"

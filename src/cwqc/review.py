@@ -138,10 +138,11 @@ na_box = T.na_box
 
 
 def row_na_boxes(fields: list[dict]) -> dict[str, str]:
-    """Table row -> its N/A box: row_2_na, or row_2_isolate_na for "Isolate B N/A"."""
-    out = {}
+    """Table row -> its N/A box: row_2_na, or row_2_isolate_na for "Isolate B N/A". A box that is
+    an entry's own (row_1_organism_na beside row_1_organism) is never the row's."""
+    out, names = {}, {f["name"] for f in fields}
     for f in sorted(fields, key=lambda f: f["name"]):
-        m = _ROW_NA.match(f["name"]) if na_box(f) else None
+        m = _ROW_NA.match(f["name"]) if na_box(f) and f["name"][:-3] not in names else None
         if m and m.group(1) not in out:
             out[m.group(1)] = f["name"]
     return out

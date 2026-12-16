@@ -331,8 +331,8 @@ Example: {"title":"Gram Stain Worksheet","fields":[{"name":"specimen_id","label"
     f.map={};fmsg(f,'msg1',`${f.fields.length} fields defined. Correct anything wrong; nothing else needs doing here.`);if(f===F())drawAll();else drawFormTabs();
     if(f.columns.length)match(f);nameSuggest();suggest(true)}catch(e){fmsg(f,'msg1',why(e),true)}finally{f.busy=false;ready()}}
 function drawFields(){const f=F(),tb=$('fields').tBodies[0];$('fields').hidden=$('fieldActs').hidden=!f.fields.length;
-  const nbox=f.fields.filter(x=>x.type==='checkbox').map(x=>x.name),auto=naLinks(f.fields.map(({na,...x})=>x));
-  const naCell=(x,i)=>x.type==='checkbox'?'<td></td>':`<td><select data-i="${i}" data-k="na" aria-label="N/A box for ${esc(x.label)}"><option value="">${auto[x.name]?esc('Auto: '+auto[x.name]):'None'}</option>${auto[x.name]?`<option value="-" ${x.na==='-'?'selected':''}>None</option>`:''}${nbox.map(n=>`<option ${x.na===n?'selected':''}>${esc(n)}</option>`).join('')}</select></td>`;
+  const nbox=f.fields.filter(naBox).map(x=>x.name),auto=naLinks(f.fields.map(({na,...x})=>x));
+  const naCell=(x,i)=>x.type==='checkbox'?'<td></td>':`<td><select data-i="${i}" data-k="na" aria-label="N/A box for ${esc(x.label)}"><option value="">${auto[x.name]?esc('Auto: '+auto[x.name]):'None'}</option>${auto[x.name]?`<option value="-" ${x.na==='-'?'selected':''}>None</option>`:''}${nbox.map(n=>`<option ${x.na===n?'selected':''}>${esc(n)}</option>`).join('')}${x.na&&x.na!=='-'&&!nbox.includes(x.na)?`<option value="${esc(x.na)}" selected>${esc(x.na)} (not printed N/A: ignored)</option>`:''}</select></td>`;
   tb.innerHTML=f.fields.map((x,i)=>`<tr><td><input type="radio" name="subj" aria-label="Subject ID field" data-i="${i}" ${f.subject===x.name?'checked':''}></td>
   <td><input type="checkbox" data-i="${i}" data-k="required" aria-label="Required: flag when left blank" ${x.required?'checked':''}></td>
   <td><input data-i="${i}" data-k="label" value="${esc(x.label)}" aria-label="Label"></td><td><input data-i="${i}" data-k="name" value="${esc(x.name)}" aria-label="Name"></td>
@@ -561,7 +561,7 @@ const NA_LABEL=/(^|[^a-z])n\s*\/?\s*a([^a-z]|$)|not applicable/i;
 const naBox=x=>x.type==='checkbox'&&(!String(x.label??'').trim()||NA_LABEL.test(x.label));
 const ROW_NA=new RegExp('^('+ROW_ID.source.slice(1,-1)+')_(?:(?:row|isolate|iso|line|org|organism)_)?na$');
 // table row -> its N/A box (row_2_na, row_2_isolate_na).
-function rowNaBoxes(fields){const out={};for(const x of [...fields].sort((a,b)=>a.name<b.name?-1:1)){if(!naBox(x))continue;const m=x.name.match(ROW_NA);if(m&&!(m[1] in out))out[m[1]]=x.name}return out}
+function rowNaBoxes(fields){const out={},names=new Set(fields.map(x=>x.name));for(const x of [...fields].sort((a,b)=>a.name<b.name?-1:1)){if(!naBox(x)||names.has(x.name.slice(0,-3)))continue;const m=x.name.match(ROW_NA);if(m&&!(m[1] in out))out[m[1]]=x.name}return out}
 // entry name -> its row's N/A box, for every entry of a row that has one (entries set to "-" excepted).
 function rowNa(fields){const rows=rowNaBoxes(fields),out={};
   for(const x of fields){if(x.type==='checkbox'||x.na==='-')continue;const m=x.name.match(ROW_NAME);if(m&&rows[m[1]])out[x.name]=rows[m[1]]}
