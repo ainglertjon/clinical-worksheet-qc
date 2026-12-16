@@ -90,7 +90,7 @@ class Row:
     edc: str | None
     column: str | None
     confidence: float
-    status: str  # MATCH | MISMATCH | REVIEW | MISSING | NOT_IN_EDC | NO_RECORD | BLANK
+    status: str  # MATCH | MISMATCH | REVIEW | MISSING | NOT_IN_EDC | NO_RECORD | BLANK | SHARED
     evidence: str
     record: bool = True  # the export has a record for this subject
 
@@ -231,17 +231,59 @@ def is_checked(v) -> bool:
     return str(v or "").strip().lower() in TRUE | {"✓", "ticked", "on"}  # same set as the web page
 
 
+BOOL = {"yes", "no", "y", "n", "true", "false"}
+_OTHER = re.compile(r"(^|[^a-z])(other|specify)([^a-z]|$)", re.I)
+
+
+def _suffix(f):
+    return f["name"].split("_", 1)[-1]
+
+
 def shared_columns(fields: list[dict], col_of: dict) -> dict[str, list[dict]]:
-    """Export column -> the entries matched to it, when there are two or more: a pick-one set such as
-    eight genus boxes and their species lines against one Genus and one Species column. Only entries
-    that carry a value (a ticked box stands for its label) are compared; the set's other optional
-    entries are BLANK, not mismatches. Same rule as sharedColumns() in web/index.html."""
+    """Export column -> the entries matched to it, when they form a pick-one set: two or more entries,
+    with either no checkboxes or two or more checkboxes all labelled differently (eight genus boxes
+    against one Genus column, their species lines against one Species column). The same box printed
+    twice is not a set. In a set, only entries that carry a value are compared, a ticked box standing
+    for its label; the others are SHARED: not compared. Same rule as sharedColumns() in web/index.html."""
     g: dict[str, list[dict]] = {}
     for f in fields:
         c = col_of.get(f["name"])
         if c and f["name"] != "specimen_id":
             g.setdefault(c, []).append(f)
-    return {c: lst for c, lst in g.items() if len(lst) >= 2}
+    out = {}
+    for c, lst in g.items():
+        boxes = [f for f in lst if f["type"] == "checkbox"]
+        labels = {str(f["label"]).strip().lower() for f in boxes}
+        if len(lst) >= 2 and (not boxes or (len(boxes) >= 2 and len(labels) == len(boxes))):
+            out[c] = lst
+    return out
+
+
+def in_set(f, g, fields, readings, na):
+    """(value reading, type) a set's entry is compared as, or None when it is not compared (SHARED).
+    When nothing in the set is filled, one entry stands for the blank: the one paired by name with a
+    ticked box elsewhere on the form, else the first. Same rule as inSet() in web/index.html."""
+    def val(y):
+        return (readings.get(y["name"]) or X.FieldReading(None, 0.0)).value
+
+    def carry(y):
+        return is_checked(val(y)) if y["type"] == "checkbox" else not blank(val(y))
+
+    r = readings.get(f["name"]) or X.FieldReading(None, 0.0, "not read")
+    if carry(f) and f["type"] == "checkbox" and _OTHER.search(str(f["label"])) \
+            and any(y["type"] != "checkbox" and carry(y) for y in g):
+        return None  # "Other" ticked: its written line is compared
+    if not carry(f) and not r.needs_review and (f["type"] == "checkbox" or not required(f)) and f["name"] not in na:
+        lead = next((y for y in g if any(z["type"] == "checkbox" and z is not y and _suffix(z) == _suffix(y)
+                                         and is_checked(val(z)) for z in fields)), g[0])
+        if any(carry(y) for y in g) or f is not lead:
+            return None
+    if f["type"] != "checkbox":
+        return r, f["type"]
+    lab = str(f["label"]).strip()
+    if carry(f):
+        return X.FieldReading(lab, r.confidence, r.evidence), ("checkbox" if lab.lower() in BOOL else "choice")
+    return X.FieldReading(None, r.confidence, r.evidence), "choice"
 
 
 def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_values=None) -> list[Row]:
@@ -271,25 +313,20 @@ def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_value
     col_of = {k: (m.get("column") or " | ".join(m["columns"])) for k, m in maps.items()}
     groups = shared_columns(fields, col_of)
 
-    def carries(f):
-        v = (e.fields.get(f["name"]) or X.FieldReading(None, 0.0)).value
-        return is_checked(v) if f["type"] == "checkbox" else not blank(v)
-
     for f in fields:
         r = e.fields.get(f["name"]) or X.FieldReading(None, 0.0, "not read")
         ftype = f["type"]
         g = groups.get(col_of.get(f["name"]))
-        if g and not carries(f) and not r.needs_review and (ftype == "checkbox" or not required(f)) \
-                and (any(carries(y) for y in g) or g[0] is not f):
-            m = maps[f["name"]]
-            rows.append(Row(str(sid), form_id, f["name"], f["label"], r.value,
-                            edc_value(rec, m) if rec is not None else None, col_of[f["name"]], round(r.confidence, 2),
-                            "BLANK", "; ".join(filter(None, ["another entry shares this export column", r.evidence])),
-                            rec is not None))
-            continue
-        if g and ftype == "checkbox":
-            # a ticked box in a pick-one set stands for its label; none ticked is a blank
-            r, ftype = X.FieldReading(f["label"] if carries(f) else None, r.confidence, r.evidence), "choice"
+        if g:
+            got = in_set(f, g, fields, e.fields, na)
+            if got is None:
+                rows.append(Row(str(sid), form_id, f["name"], f["label"], r.value,
+                                edc_value(rec, maps[f["name"]]) if rec is not None else None, col_of[f["name"]],
+                                round(r.confidence, 2), "SHARED",
+                                "; ".join(filter(None, ["another entry of this set carries the export column", r.evidence])),
+                                rec is not None))
+                continue
+            r, ftype = got
         if f["name"] == "specimen_id" and close_id is not None:
             rows.append(Row(str(sid), form_id, f["name"], f["label"], r.value, None, None, round(r.confidence, 2),
                             "REVIEW", f"no record for {r.value!r}; the export has {close_id}, one character away: "
@@ -338,6 +375,8 @@ def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_value
                 status = "REVIEW"
             else:
                 status = "MATCH" if same(r.value, edc, ftype) else "MISMATCH"
+                if g and blank(r.value) and blank(edc):
+                    status = "BLANK"  # nothing on either side, as the page has it
         rows.append(Row(str(sid), form_id, f["name"], f["label"], r.value, edc, col,
                         round(r.confidence, 2), status, r.evidence, rec is not None))
     return rows
@@ -365,7 +404,7 @@ def write_workbook(rows, out, cross=None):
     from openpyxl.styles import Font, PatternFill
 
     fills = {"MATCH": "E2EFDA", "MISMATCH": "F8CBAD", "REVIEW": "FFE699", "MISSING": "F4B183",
-             "NOT_IN_EDC": "D9D9D9", "NO_RECORD": "D9D9D9", "BLANK": "D9D9D9"}
+             "NOT_IN_EDC": "D9D9D9", "NO_RECORD": "D9D9D9", "BLANK": "D9D9D9", "SHARED": "D9D9D9"}
     wb = Workbook()
     s = wb.active
     s.title = "Summary"
@@ -387,7 +426,7 @@ def write_workbook(rows, out, cross=None):
     d = wb.create_sheet("Review")
     d.append(["Sample", "Worksheet", "Field", "Label", "Worksheet value", "EDC value", "EDC column",
               "Confidence", "Status", "Evidence"])
-    order = {"MISSING": 0, "MISMATCH": 1, "REVIEW": 2, "MATCH": 3, "NO_RECORD": 4, "NOT_IN_EDC": 5}
+    order = {"MISSING": 0, "MISMATCH": 1, "REVIEW": 2, "MATCH": 3, "NO_RECORD": 4, "NOT_IN_EDC": 5, "BLANK": 6, "SHARED": 7}
     for r in sorted(rows, key=lambda r: (order[r.status], r.sample, r.form)):
         d.append([r.sample, r.form, r.field, r.label, r.worksheet, r.edc, r.column, r.confidence, r.status, r.evidence])
         d.cell(d.max_row, 9).fill = PatternFill("solid", fgColor=fills[r.status])

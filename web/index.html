@@ -151,7 +151,7 @@ details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;alig
 .counts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .pill{border-radius:99px;padding:4px 12px;font-size:14px;white-space:nowrap;display:inline-block}
 .MATCH,.PASS{background:var(--ok);color:var(--blue)}.MISMATCH,.FAIL{background:var(--bad);color:var(--red)}.REVIEW{background:var(--rev);color:var(--ochre)}.MISSING{background:var(--mis);color:var(--rust)}
-.NOT_IN_EXPORT,.NO_RECORD,.BLANK,.UNCHECKED{background:var(--bg);color:var(--mute);border:1px solid var(--line)}
+.NOT_IN_EXPORT,.NO_RECORD,.BLANK,.SHARED,.UNCHECKED{background:var(--bg);color:var(--mute);border:1px solid var(--line)}
 .res h2{font-size:24px;margin:32px 0 10px}
 .tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 #detail td:nth-child(3),#detail td:nth-child(4),#crossRes td:nth-child(3),#crossRes td:nth-child(4){font-weight:600}.show{min-height:36px;padding:0 12px}
@@ -607,13 +607,27 @@ function idStatus(sid,conf,rec,via,near){
   if(normId(sid)===normId(rec._id))return null;
   return oneOff(sid,rec._id)?['REVIEW',`ID read as “${sid}”; the export has ${rec._id}, one character apart (matched by ${via}): possibly a misread, check the page`]
     :['MISMATCH',`ID on the worksheet is “${sid}”, but it was matched to ${rec._id} by ${via}`]}
-// Export column -> the entries matched to it, when there are two or more: a pick-one set such as eight genus
-// boxes and their species lines against one Genus and one Species column. Only the entries that carry a value
-// (a ticked box stands for its label) are compared; the set's other optional entries are blank, not mismatches.
+// Export column -> the entries matched to it, when they form a pick-one set: two or more entries, with either no
+// checkboxes or two or more checkboxes all labelled differently (eight genus boxes against one Genus column, their
+// species lines against one Species column). The same box printed twice is not a set. In a set, only entries that
+// carry a value are compared, a ticked box standing for its label; the others are SHARED: not compared.
 // Same rule as shared_columns() in src/cwqc/review.py.
-const TICKED=v=>TRUE.has(String(v?.value??'').trim().toLowerCase());
+const TICKED=v=>TRUE.has(String(v?.value??'').trim().toLowerCase()),BOOL=new Set(['yes','no','y','n','true','false']);
+const OTHER=/(^|[^a-z])(other|specify)([^a-z]|$)/i,suffix=x=>x.name.slice(x.name.indexOf('_')+1);
 function sharedColumns(f){const g={};for(const x of f.fields){const c=f.map[x.name];if(c&&x.name!==f.subject)(g[c]??=[]).push(x)}
-  for(const c of Object.keys(g))if(g[c].length<2)delete g[c];return g}
+  for(const c of Object.keys(g)){const b=g[c].filter(x=>x.type==='checkbox'),l=new Set(b.map(x=>String(x.label).trim().toLowerCase()));
+    if(g[c].length<2||(b.length&&(b.length<2||l.size<b.length)))delete g[c]}return g}
+// What a set's entry stands for in the comparison, or null when it is not compared (SHARED).
+// When nothing in the set is filled, one entry stands for the blank: the one paired by name with a ticked box
+// elsewhere on the form (species_escherichia beside a ticked genus_escherichia), else the first.
+function inSet(x,g,f,r,na){const carry=y=>y.type==='checkbox'?TICKED(r[y.name]):!empty(r[y.name]?.value),v=r[x.name]||{};
+  if(carry(x)&&x.type==='checkbox'&&OTHER.test(x.label)&&g.some(y=>y.type!=='checkbox'&&carry(y)))return null;  // "Other" ticked: its written line is compared
+  if(!carry(x)&&conf01(v)>=.8&&(x.type==='checkbox'||!x.required)&&!na[x.name]){
+    const lead=g.find(y=>f.fields.some(z=>z.type==='checkbox'&&z!==y&&suffix(z)===suffix(y)&&TICKED(r[z.name])))||g[0];
+    if(g.some(carry)||x!==lead)return null}
+  if(x.type!=='checkbox')return{v,x};
+  const lab=String(x.label).trim();
+  return carry(x)?{v:{...v,value:lab},x:{...x,type:BOOL.has(lab.toLowerCase())?'checkbox':'choice'}}:{v:{...v,value:''},x:{...x,type:'choice'}}}
 function compare(q,f){const na=naLinks(f.fields),unused=unusedRows(f.fields,q.read);const r=q.read,sf=f.subject;let sid=sf?r[sf]?.value:null,rec=sid?f.records.get(normId(sid)):null;q.subjVia='worksheet';q.sid=sid;
   if(!rec){const fn=normId(q.file.name.replace(/\.[^.]+$/,''));let best='';for(const k of f.records.keys())if(fn.includes(k)&&k.length>best.length)best=k;if(best){rec=f.records.get(best);q.subjVia='file name'}}
   // an ID matching no record is never attached to a close one (it may be a different specimen); its ID row says so
@@ -624,11 +638,11 @@ function compare(q,f){const na=naLinks(f.fields),unused=unusedRows(f.fields,q.re
   const grp=sharedColumns(f);
   return idRow.concat(f.fields.filter(x=>x.name!==sf).map(x=>{let v=r[x.name]||{},xx=x;const conf=conf01(v),col=f.map[x.name];
     let e='';if(col&&rec)e=rec[col]??'';
-    const g=col&&grp[col],carry=y=>y.type==='checkbox'?TICKED(r[y.name]):!empty(r[y.name]?.value);
-    if(g&&!carry(x)&&conf>=.8&&(x.type==='checkbox'||!x.required)&&(g.some(carry)||g[0]!==x))
-      return{kind:'row',q,f,ws:q.file.name,type:f.name,subject:q.subj,field:x.name,label:x.label,x,rec,value:v.value??'',edc:e,column:col,status:'BLANK',conf,
-        evidence:['another entry shares this export column',v.evidence].filter(Boolean).join('; '),page:Number.isInteger(v.page)?v.page:x.page||1,box:box(v.box)||x.box};
-    if(g&&x.type==='checkbox'){v={...v,value:carry(x)?x.label:''};xx={...x,type:'choice'}}   // a ticked box in a pick-one set stands for its label; none ticked is a blank
+    const g=col&&grp[col],s=g?inSet(x,g,f,r,na):null;
+    if(g&&!s)
+      return{kind:'row',q,f,ws:q.file.name,type:f.name,subject:q.subj,field:x.name,label:x.label,x,rec,value:v.value??'',edc:e,column:col,status:'SHARED',conf,
+        evidence:['another entry of this set carries the export column',v.evidence].filter(Boolean).join('; '),page:Number.isInteger(v.page)?v.page:x.page||1,box:box(v.box)||x.box};
+    if(s){v=s.v;xx=s.x}
     const {status,value:w,note}=entryStatus(xx,v,na[x.name]?(r[na[x.name]]||{}):null,col,rec,e,unused.has(x.name));
     return{kind:'row',q,f,ws:q.file.name,type:f.name,subject:q.subj,field:x.name,label:x.label,x,rec,value:w??'',edc:e,column:col||'',status,conf,evidence:[note,v.evidence].filter(Boolean).join('; '),
       page:Number.isInteger(v.page)?v.page:x.page||1,box:box(v.box)||x.box}}))}
@@ -655,7 +669,7 @@ function crossCheck(){S.cross=[];const subj=new Map();
     S.cross.push({kind:'cross',c,subject:g.id,status,why,a:{q:qa,x:xa,f:byUid(c.a.f),r:A},b:{q:qb,x:xb,f:byUid(c.b.f),r:B}})}}
 
 // ---------- results
-const LBL={MISSING:'Missing entry',MISMATCH:'Mismatch',REVIEW:'Review',MATCH:'Match',NO_RECORD:'No record',NOT_IN_EXPORT:'Not in export',BLANK:'Blank on both',FAIL:'Failed',PASS:'Passed',UNCHECKED:'Not checked'};
+const LBL={MISSING:'Missing entry',MISMATCH:'Mismatch',REVIEW:'Review',MATCH:'Match',NO_RECORD:'No record',NOT_IN_EXPORT:'Not in export',BLANK:'Blank on both',SHARED:'Not compared: set entry',FAIL:'Failed',PASS:'Passed',UNCHECKED:'Not checked'};
 const ISSUE=['MISSING','MISMATCH','REVIEW','NO_RECORD'];let filt='problems',shown=[],crossShown=[];
 function drawResults(){$('results').hidden=false;drawSugg();const c=tally(S.out),cf=S.cross.filter(x=>x.status==='FAIL').length,cr=S.cross.filter(x=>x.status==='REVIEW').length;$('score').textContent=c.cmp?c.pct+'%':'–';
   $('scoreLine').textContent=c.cmp?`${c.match} of ${c.cmp} compared fields agree with the export`:'No fields could be compared with the export';
