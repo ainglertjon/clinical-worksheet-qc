@@ -189,3 +189,35 @@ def test_python_reviewer_agrees_on_rows_that_are_never_unused():
     assert got == {"iso_b_org", "iso_b_count"}
     js = run_js(f"console.log(JSON.stringify([...unusedRows({json.dumps(ROW_EDGE_FIELDS)},{json.dumps(ROW_EDGE_READ)})].sort()))")
     assert js == sorted(got)
+# ---------- unsure blanks
+def test_unsure_blank_goes_to_review_with_or_without_export():
+    fields = [F("specimen_id"), F("reader", "initials"), F("count", "number"), F("comments", required=False)]
+    read = {"specimen_id": R("DEMO-0001"), "reader": R(None, 0.6), "count": R(None, 0.6), "comments": R(None, 0.4)}
+    st = statuses(fields, read, {"count": "Count"}, {"Count": ""})
+    assert st["reader"][0] == "REVIEW"                          # no export column: was hidden as "not in export"
+    assert st["count"][0] == "REVIEW"                           # export blank too: was "blank on both"
+    assert st["comments"][0] == "NOT_IN_EXPORT"                 # optional entries are unchanged
+    assert st["reader"][2].startswith("blank, but less than 80% sure")
+
+
+def test_entry_missing_from_the_reading_goes_to_review():
+    st = statuses([F("specimen_id"), F("reader", "initials")], {"specimen_id": R("DEMO-0001")})
+    assert st["reader"][0] == "REVIEW" and st["reader"][2] == "not read"
+
+
+def test_unsure_blank_with_an_na_box_goes_to_review():
+    fields = [F("specimen_id"), F("comments", required=False), F("comments_na", "checkbox")]
+    st = statuses(fields, {"comments": R(None, 0.5), "comments_na": R("unchecked")})
+    assert st["comments"][0] == "REVIEW"                        # optional, but it has an N/A box
+    st = statuses(fields, {"comments": R(None, 0.5), "comments_na": R("checked")})
+    assert st["comments"][0] == "REVIEW"                        # the box is ticked, but the blank is unsure
+
+
+def test_unsure_blank_counts_as_compared_only_with_column_and_record():
+    fields = [F("specimen_id"), F("count", "number")]
+    got = run_js(f"""
+const mk=(rec)=>{{const f={{fields:{json.dumps(fields)},subject:'specimen_id',map:{{count:'Count'}},
+  records:new Map(rec?[['demo0001',{{_id:'DEMO-0001',Count:'12'}}]]:[])}};
+  return tally(compare({{read:{{specimen_id:{{value:'DEMO-0001',confidence:.95}},count:{{value:null,confidence:.5}}}},file:{{name:'x.pdf'}}}},f))}};
+console.log(JSON.stringify([mk(true).cmp,mk(false).cmp,mk(true).review,mk(false).review]))""")
+    assert got == [1, 0, 1, 1]

@@ -589,6 +589,7 @@ function entryStatus(x,read,naRead,col,rec,e,unused=false){let w=read?.value??nu
     else if(ticked){status='REVIEW';note='an entry is written and its N/A box is also ticked'}}
   if(!status){
     if(empty(w)&&x.required&&conf>=.8&&!unused)status='MISSING';      // blank where an entry is required: a finding, export or not
+    else if(empty(w)&&(x.required||naRead)&&!unused){status='REVIEW';note=read?.value===undefined&&!read?.evidence?'not read':'blank, but less than 80% sure'}  // never hidden, export or not
     else if(!col)status='NOT_IN_EXPORT';else if(!rec)status='NO_RECORD';
     else{const s=same(w,e,x);status=s==='blank'?'BLANK':conf<.8||String(w??'').includes(' | ')?'REVIEW':s?'MATCH':'MISMATCH'}}
   return{status,value:w,note}}
@@ -634,7 +635,7 @@ function drawResults(){$('results').hidden=false;drawSugg();const c=tally(S.out)
     <td>${esc(x.a.r?.value??'blank')}</td><td>${esc(x.b.r?.value??'blank')}</td><td><span class="pill ${x.status}">${LBL[x.status]}</span></td><td class="small">${esc(x.why)}</td>
     <td>${x.a.q||x.b.q?`<button class="show" data-c="${i}" aria-label="Show both entries for ${esc(x.c.name)}">Show</button>`:''}</td></tr>`).join('');
   const ord=s=>ISSUE.includes(s)?ISSUE.indexOf(s):9;
-  shown=S.out.filter(r=>filt==='all'||(filt==='compared'?['MATCH','MISMATCH','REVIEW'].includes(r.status):ISSUE.includes(r.status)));
+  shown=S.out.filter(r=>filt==='all'||(filt==='compared'?r.column&&(['MATCH','MISMATCH'].includes(r.status)||(r.status==='REVIEW'&&r.rec)):ISSUE.includes(r.status)));
   if(filt==='problems')shown.sort((a,b)=>ord(a.status)-ord(b.status));
   $('detail').tBodies[0].innerHTML=shown.length?shown.map((r,i)=>`<tr><td>${esc(r.ws)}<div class="small muted">${esc(r.type)}</div></td><td>${esc(r.label)}</td><td>${r.value===''?'<span class="muted">blank</span>':esc(r.value)}</td><td>${esc(r.edc)}</td><td><span class="pill ${r.status}">${LBL[r.status]}</span></td><td class="num-r">${Math.round(r.conf*100)}%</td><td class="small">${esc(r.evidence)}</td><td><button class="show" data-i="${i}" aria-label="Show the worksheet area and export rows for ${esc(r.label)}">Show</button></td></tr>`).join('')
     :'<tr><td colspan="8" class="muted">Nothing to show here.</td></tr>'}
