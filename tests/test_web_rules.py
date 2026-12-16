@@ -412,6 +412,27 @@ crossCheck();console.log(JSON.stringify(S.cross.map(x=>x.status)))""")
     assert got == ["REVIEW", "FAIL"]   # the workflow mismatch still fails
 
 
+# ---------- why "Review worksheets" is not available
+def test_review_button_says_why_it_is_off():
+    got = run_js("""const types={w1:{fields:[{name:'a'}]},w2:{fields:[]}},lk=u=>types[u];
+console.log(JSON.stringify([
+  reviewBlock(false,[{form:'w1'}],lk),
+  reviewBlock(true,[],lk),
+  reviewBlock(true,[{form:null}],lk),
+  reviewBlock(true,[{form:'w2'}],lk),
+  reviewBlock(true,[{form:'w2'},{form:'w1'}],lk)]))""")
+    assert got[0].startswith("Connect first") and "Enter" in got[0]
+    assert got[1].startswith("Drop filled worksheets")
+    assert got[2].startswith("Choose a worksheet type")
+    assert "no fields yet" in got[3]
+    assert got[4] == ""
+
+
+def test_enter_in_the_key_box_uses_the_key():
+    assert "$('key').addEventListener('keydown',e=>{if(e.key==='Enter')" in PAGE
+    assert "$('reviewWhy').textContent=why" in PAGE
+
+
 # ---------- export columns shared by several entries (a pick-one set)
 GENUS = ["Klebsiella", "Escherichia", "Enterobacter"]
 GROUP_FIELDS = [F("specimen_id")] + [F(f"genus_{g.lower()}", "checkbox", label=g) for g in GENUS] + [
