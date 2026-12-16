@@ -22,13 +22,18 @@ const S={filled:[],checks:[],cross:[]};
 """
 
 
+def _line(prefix: str) -> str:
+    """One top-level line of the page, e.g. its word-overlap helpers."""
+    return next(ln for ln in PAGE.splitlines() if ln.startswith(prefix))
+
+
 def run_js(body: str):
     """Run `body` after the page's comparing code; it must end by printing JSON."""
     node = shutil.which("node")
     if not node:
         pytest.fail("Node is needed to test the browser page's rules")
     a, b = PAGE.index(START), PAGE.index(END)
-    script = STUBS + PAGE[a:b] + "\n" + body
+    script = STUBS + _line("const words=") + "\n" + _line("const overlap=") + "\n" + PAGE[a:b] + "\n" + body
     out = subprocess.run([node, "-"], input=script, capture_output=True, text=True, encoding="utf-8")
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
@@ -55,14 +60,20 @@ NA_LINK_FIELDS = [
     F("gs_comments", required=False), F("gs_comments_na", "checkbox"),       # exact name beats a looser match
     F("time"), F("collection_time"), F("time_read"), F("time_na", "checkbox"),  # time_na is only time's box
     F("row_3_qty"), F("row_3_org"), F("row_3_na", "checkbox"),                  # a row's N/A box covers the row
-    F("wbc", na="nope"), F("rbc", na="wbc_box"), F("wbc_box", "checkbox"),
+    F("wbc", na="nope"), F("rbc", na="wbc_box"), F("wbc_box", "checkbox", label="N/A"),
     F("squames", na="-"), F("squames_na", "checkbox"),                          # "-" turns the auto link off
     F("flag", "checkbox", na="wbc_box"),                                        # a checkbox never has an N/A box
     F("org_gram"), F("org_gram_stain"), F("org_gram_na", "checkbox"),          # org_gram is not a row id (one letter or number)
+    # the DEMO-1001 culture forms: "Isolate D N/A" named row_4_isolate_na covers the row; a UTC box is not an N/A box
+    F("row_4_count"), F("row_4_bin"), F("row_4_bin_na", "checkbox", label="N/A"),
+    F("row_4_isolate_na", "checkbox", label="Isolate D N/A"),
+    F("row_5_count_1ul", na="row_5_count_1ul_na"), F("row_5_count_1ul_na", "checkbox", label="UTC"),
+    F("row_5_isolate_na", "checkbox", label="Isolate E N/A"),
 ]
 NA_LINKS = {"row_1_morphology": "morphology_na", "comments": "comments_na", "gs_comments": "gs_comments_na",
             "time": "time_na", "row_3_qty": "row_3_na", "row_3_org": "row_3_na", "rbc": "wbc_box",
-            "org_gram": "org_gram_na"}
+            "org_gram": "org_gram_na", "row_4_count": "row_4_isolate_na", "row_4_bin": "row_4_bin_na",
+            "row_5_count_1ul": "row_5_isolate_na"}
 
 
 def test_na_links_explicit_and_by_name():
@@ -106,6 +117,64 @@ def test_na_tick_still_compared_with_export():
     read = {"specimen_id": R("DEMO-0001"), "comments": R(None), "comments_na": R("checked")}
     assert statuses(fields, read, {"comments": "Comments"}, {"Comments": "plate re-read"})["comments"][0] == "MISMATCH"
     assert statuses(fields, read, {"comments": "Comments"}, {"Comments": ""})["comments"][0] == "BLANK"
+
+
+ROW_NA_FIELDS = [F("specimen_id"), F("row_3_count", "number"), F("row_3_bin"),
+                 F("row_3_bin_na", "checkbox", label="N/A"), F("row_3_isolate_na", "checkbox", label="Isolate C N/A"),
+                 F("row_3_utc", "checkbox", label="UTC")]
+ROW_NA_CASES = [  # (row box, row box confidence, bin's own box, UTC) -> (count, bin)
+    ("checked", 0.95, "unchecked", "unchecked", "NOT_IN_EXPORT", "NOT_IN_EXPORT"),  # the row's N/A covers every entry
+    ("unchecked", 0.95, "unchecked", "unchecked", "MISSING", "MISSING"),
+    ("unchecked", 0.95, "checked", "unchecked", "MISSING", "NOT_IN_EXPORT"),        # the bin's own box still works
+    ("checked", 0.5, "unchecked", "unchecked", "REVIEW", "MISSING"),                # an unclear row tick answers nothing
+    ("unchecked", 0.95, "unchecked", "checked", "MISSING", "MISSING"),              # UTC is not N/A
+]
+
+
+@pytest.mark.parametrize("row,conf,own,utc,count,bin_", ROW_NA_CASES)
+def test_row_na_box_covers_the_whole_row(row, conf, own, utc, count, bin_):
+    read = {"specimen_id": R("DEMO-0001"), "row_3_count": R(None), "row_3_bin": R(None),
+            "row_3_bin_na": R(own), "row_3_isolate_na": R(row, conf), "row_3_utc": R(utc)}
+    st = statuses(ROW_NA_FIELDS, read)
+    assert (st["row_3_count"][0], st["row_3_bin"][0]) == (count, bin_)
+
+
+def test_python_reviewer_covers_rows_the_same_way():
+    import sys
+    sys.path.insert(0, str(ROOT / "src"))
+    from cwqc.extract import FieldReading
+    from cwqc.review import na_for, na_links, row_na
+    na, rna = na_links(ROW_NA_FIELDS), row_na(ROW_NA_FIELDS)
+    got = []
+    for row, conf, own, _utc, _c, _b in ROW_NA_CASES:
+        rd = {"row_3_isolate_na": FieldReading(row, conf), "row_3_bin_na": FieldReading(own, 0.95)}
+        got.append([na_for(n, na, rna, rd) for n in ("row_3_count", "row_3_bin")])
+    js = run_js(f"""const fs={json.dumps(ROW_NA_FIELDS)},na=naLinks(fs),rna=rowNa(fs);
+console.log(JSON.stringify({json.dumps([[c[0], c[1], c[2]] for c in ROW_NA_CASES])}.map(([row,conf,own])=>{{
+  const rd={{row_3_isolate_na:{{value:row,confidence:conf}},row_3_bin_na:{{value:own,confidence:.95}}}};
+  return ['row_3_count','row_3_bin'].map(n=>naFor(n,na,rna,rd)??null)}})))""")
+    assert js == got
+
+
+def test_an_entrys_own_box_is_never_its_rows_box():
+    # row_1_organism_na is the organism's N/A, though its name fits the row-box pattern
+    fields = [F("specimen_id"), F("row_1_organism"), F("row_1_count", "number"), F("row_1_bin"),
+              F("row_1_organism_na", "checkbox", label="N/A")]
+    read = {"specimen_id": R("DEMO-0001"), "row_1_organism": R(None), "row_1_count": R(None),
+            "row_1_bin": R(None), "row_1_organism_na": R("checked")}
+    st = statuses(fields, read)
+    assert (st["row_1_organism"][0], st["row_1_count"][0], st["row_1_bin"][0]) == ("NOT_IN_EXPORT", "MISSING", "MISSING")
+    import sys
+    sys.path.insert(0, str(ROOT / "src"))
+    from cwqc.review import row_na_boxes
+    assert row_na_boxes(fields) == {} == run_js(f"console.log(JSON.stringify(rowNaBoxes({json.dumps(fields)})))")
+
+
+def test_a_written_entry_in_a_row_marked_na_goes_to_review():
+    read = {"specimen_id": R("DEMO-0001"), "row_3_count": R("150"), "row_3_bin": R(None),
+            "row_3_bin_na": R("unchecked"), "row_3_isolate_na": R("checked"), "row_3_utc": R("unchecked")}
+    st = statuses(ROW_NA_FIELDS, read)
+    assert st["row_3_count"][0] == "REVIEW" and st["row_3_bin"][0] == "NOT_IN_EXPORT"
 
 
 def test_required_blank_without_na_box_unchanged():
@@ -221,6 +290,64 @@ const mk=(rec)=>{{const f={{fields:{json.dumps(fields)},subject:'specimen_id',ma
   return tally(compare({{read:{{specimen_id:{{value:'DEMO-0001',confidence:.95}},count:{{value:null,confidence:.5}}}},file:{{name:'x.pdf'}}}},f))}};
 console.log(JSON.stringify([mk(true).cmp,mk(false).cmp,mk(true).review,mk(false).review]))""")
     assert got == [1, 0, 1, 1]
+
+
+# ---------- which worksheet type a filled file is
+DEMO_TYPES = [("GS", "Gram Stain Worksheet"), ("CX", "Culture Workup"), ("SSO", "Sample Setup Output"),
+              ("RUN", "Assay Run Worksheet"), ("AST", "AST: Enterobacterales"),
+              ("ASTS", "AST: Staphylococcus aureus Complex")]
+DEMO_FILES = {"GS_gram_stain_DEMO-1001.pdf": "GS", "CX_culture_workup_DEMO-1001.pdf": "CX",
+              "SSO_sample_setup_output_DEMO-1001.pdf": "SSO", "RUN_assay_run_DEMO-1001.pdf": "RUN",
+              "AST_enterobacterales_DEMO-1001.pdf": "AST", "AST_staph_aureus_DEMO-1001.pdf": "ASTS"}
+
+
+def pick(files, titles=True, types=DEMO_TYPES):
+    ts = [{"uid": n, "name": n, "title": t if titles else ""} for n, t in types]
+    return run_js(f"console.log(JSON.stringify({json.dumps(list(files))}.map(n=>pickType(n,{json.dumps(ts)}))))")
+
+
+def test_file_names_pick_the_type_by_name_and_title():
+    assert pick(DEMO_FILES) == list(DEMO_FILES.values())   # the DEMO-1001 run put the S. aureus file under AST
+
+
+def test_ambiguous_file_names_are_left_for_claude():
+    got = dict(zip(DEMO_FILES, pick(DEMO_FILES, titles=False)))
+    assert got["AST_staph_aureus_DEMO-1001.pdf"] is None    # "AST" also starts "ASTS": not a guess
+    assert got["AST_enterobacterales_DEMO-1001.pdf"] is None
+    assert got["GS_gram_stain_DEMO-1001.pdf"] == "GS"        # unambiguous names still work without titles
+    assert pick(["scan7.pdf"]) == [None]                     # nothing in common
+    assert pick(["GS_CX_DEMO-1001.pdf"], titles=False) == [None]  # a tie
+
+
+def test_id_parts_of_a_file_name_never_pick_a_type():
+    # the top printed line of a blank is often a study header holding the same code as the subject IDs
+    types = [("GS", "DEMO Study Gram Stain"), ("CX", "Culture Workup"), ("RUN", "Assay Run")]
+    assert pick(["DEMO-1001.pdf", "scan_DEMO-1001.pdf"], types=types) == [None, None]
+    types = [("GS", "CLIN-PNEUMO-001 CP001 Gram Stain"), ("CX", "Culture Workup")]
+    assert pick(["CR-CP001-S022-0295-1.pdf", "Gram_Stain_CR-CP001-S022-0295-1.pdf"], types=types) == [None, "GS"]
+
+
+def test_a_longer_name_does_not_make_a_named_file_ambiguous():
+    types = [("Gram Stain", "Gram Stain"), ("Gram Stain Review", "Gram Stain Review")]
+    assert pick(["Gram_Stain_DEMO-1001.pdf", "Gram_Stain_Review_DEMO-1001.pdf"], types=types) == \
+        ["Gram Stain", "Gram Stain Review"]
+    types = [("RUN", "Assay Run"), ("RUN QC", "Assay Run QC")]
+    assert pick(["RUN_DEMO-1001.pdf"], types=types) == ["RUN"]
+    # a one-word name that starts another stays ambiguous unless the titles settle it
+    assert pick(["AST_DEMO-1001.pdf"]) == [None]
+    assert pick(["CX_DEMO-1001.pdf"], types=[("CX", "Culture Workup"), ("CXR", "Culture Review")]) == [None]
+
+
+def test_the_name_counts_before_a_long_title():
+    types = [("GS", "Stain"), ("CX", "Culture workup plates media counts bins isolates organisms reads notes dates times")]
+    assert pick(["CX_stain_DEMO-1001.pdf"], types=types) == ["CX"]
+
+
+def test_type_title_falls_back_to_the_top_printed_line():
+    got = run_js("""console.log(JSON.stringify([typeTitle({title:'Culture Workup'}),
+  typeTitle({text:{lines:[{p:1,x:70,y:3,t:'Form CX'},{p:1,x:5,y:3,t:'Culture Workup'},{p:1,x:5,y:9,t:'Specimen ID'}]}}),
+  typeTitle({})]))""")
+    assert got == ["Culture Workup", "Culture Workup", ""]
 
 
 # ---------- the subject ID
@@ -364,6 +491,20 @@ GROUP_CASES = {
         {"specimen_id": R("DEMO-0001"), "row_1_org": R("E. coli"), "row_1_qty": R("3+"),
          "row_2_org": R(None), "row_2_qty": R(None)}, {"Organism": "E. coli", "Qty": "3+"},
         {"row_1_org": "MATCH", "row_2_org": "SHARED", "row_2_qty": "SHARED"}),
+    "a row marked N/A is skipped, not compared as N/A": (
+        [F("specimen_id"), F("row_1_org"), F("row_1_qty"), F("row_2_org"), F("row_2_qty"),
+         F("row_2_na", "checkbox", label="N/A")],
+        {"row_1_org": "Organism", "row_2_org": "Organism", "row_1_qty": "Qty", "row_2_qty": "Qty"},
+        {"specimen_id": R("DEMO-0001"), "row_1_org": R("E. coli"), "row_1_qty": R("3+"),
+         "row_2_org": R(None), "row_2_qty": R(None), "row_2_na": R("checked")}, {"Organism": "E. coli", "Qty": "3+"},
+        {"row_1_org": "MATCH", "row_2_org": "SHARED", "row_2_qty": "SHARED"}),
+    "a row with its N/A box unticked is still missing": (
+        [F("specimen_id"), F("row_1_org"), F("row_1_qty"), F("row_2_org"), F("row_2_qty"),
+         F("row_2_na", "checkbox", label="N/A")],
+        {"row_1_org": "Organism", "row_2_org": "Organism", "row_1_qty": "Qty", "row_2_qty": "Qty"},
+        {"specimen_id": R("DEMO-0001"), "row_1_org": R("E. coli"), "row_1_qty": R("3+"),
+         "row_2_org": R(None), "row_2_qty": R(None), "row_2_na": R("unchecked")}, {"Organism": "E. coli", "Qty": "3+"},
+        {"row_1_org": "MATCH", "row_2_org": "MISSING", "row_2_qty": "MISSING"}),
     "an entry with its own N/A box is never skipped": (NA_DUP, {"received": "Received", "received_p2": "Received"},
         {"specimen_id": R("DEMO-0001"), "received": R("2026-04-13"), "received_p2": R(None),
          "received_p2_na": R("unchecked")}, {"Received": "2026-04-13"},

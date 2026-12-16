@@ -14,6 +14,14 @@ import re
 from .extract import MODEL, page_pngs, _get
 from .schema import save_form
 
+_NA_LABEL = re.compile(r"(^|[^a-z])n\s*/?\s*a([^a-z]|$)|not applicable", re.I)
+
+
+def na_box(f: dict) -> bool:
+    """A checkbox printed as N/A (or unlabelled). A UTC or "unable to count" box is not an N/A
+    box, whatever its name. Same rule as naBox() in web/index.html."""
+    return f["type"] == "checkbox" and (not str(f.get("label") or "").strip() or bool(_NA_LABEL.search(str(f["label"]))))
+
 TYPES = ["text", "initials", "date", "time", "number", "choice", "multi", "checkbox"]
 TOOL = "define_worksheet"
 
@@ -37,7 +45,10 @@ List every place a person writes, circles or checks something, in reading order,
 - Define everything; the user removes what they do not need. Do not skip initials, dates,
   times, N/A boxes or comment lines because they seem minor.
 - An N/A box that belongs to an entry (ticked instead of writing it) is its own checkbox
-  field named <entry>_na, and the entry gives "na": that checkbox's name.
+  field named <entry>_na, and the entry gives "na": that checkbox's name. Only a box printed
+  N/A is an N/A box: a UTC or "unable to count" box is an ordinary checkbox, never "na".
+- A table row's own N/A box (e.g. "N/A" under the isolate letter) is named row_<n>_na and
+  covers the whole row; it needs no "na" on the row's entries.
 - If printed text from the page is given, use it for the exact spelling of labels and options;
   it can contain reading errors, and the images decide what is a field."""
 
@@ -169,9 +180,12 @@ def clean(raw: dict, pages: int) -> tuple[dict, list[str]]:
             g["na"] = _snake(str(f["na"]))
         fields.append(g)
     boxes = {g["name"] for g in fields if g["type"] == "checkbox"}
-    for g in fields:  # an N/A link must name a checkbox on this form
+    na_boxes = {g["name"] for g in fields if na_box(g)}
+    for g in fields:  # an N/A link must name a checkbox on this form, printed as N/A
         if "na" in g and (g["na"] not in boxes or g["na"] == g["name"]):
             warnings.append(f"{g['name']}: N/A box {g.pop('na')!r} is not a checkbox on this form, link dropped")
+        elif "na" in g and g["na"] not in na_boxes:
+            warnings.append(f"{g['name']}: {g.pop('na')!r} is not printed as N/A (a UTC box is not an N/A box), link dropped")
     if "specimen_id" not in seen:
         warnings.append("no specimen_id field found; add one so worksheets can be matched to the export")
     form = {"title": str(raw.get("title") or "Untitled worksheet"), "pages": pages, "fields": fields}
