@@ -225,6 +225,34 @@ def test_template_keeps_valid_na_links_only():
     assert any("missing_box" in w for w in warnings)
 
 
+def test_template_drops_an_na_link_to_a_utc_box():
+    form, warnings = T.clean({"title": "t", "fields": [
+        {"name": "specimen_id", "label": "ID", "type": "text", "page": 1},
+        {"name": "row_1_count_1ul", "label": "Count, 1 µL", "type": "number", "page": 1, "na": "row_1_count_1ul_na"},
+        {"name": "row_1_count_1ul_na", "label": "UTC", "type": "checkbox", "page": 1}]}, pages=1)
+    assert "na" not in {f["name"]: f for f in form["fields"]}["row_1_count_1ul"]
+    assert any("UTC" in w for w in warnings)
+
+
+def test_ticked_row_na_box_answers_entries_with_their_own_box(tmp_path, monkeypatch):
+    fields = [{"name": "specimen_id", "label": "ID", "type": "text", "page": 1},
+              {"name": "comments", "label": "Comments", "type": "text", "page": 1},
+              {"name": "row_3_count", "label": "Count", "type": "number", "page": 1},
+              {"name": "row_3_bin", "label": "Bin", "type": "text", "page": 1, "na": "row_3_bin_na"},
+              {"name": "row_3_bin_na", "label": "N/A", "type": "checkbox", "page": 1},
+              {"name": "row_3_isolate_na", "label": "Isolate C N/A", "type": "checkbox", "page": 1}]
+    ex = _na_form(tmp_path, monkeypatch, fields)
+    base = {"specimen_id": "DEMO-0001", "comments": "plate re-read", "row_3_count": None, "row_3_bin": None,
+            "row_3_bin_na": "unchecked"}
+    st = {r.field: r.status for r in R.review_one(None, "NA", ex, subject="DEMO-0001",
+                                                  mock_values={**base, "row_3_isolate_na": "checked"})}
+    assert st["row_3_count"] == "NOT_IN_EDC" and st["row_3_bin"] == "NOT_IN_EDC"
+    st = {r.field: r.status for r in R.review_one(None, "NA", ex, subject="DEMO-0001",
+                                                  mock_values={**base, "row_3_isolate_na": "unchecked"})}
+    assert st["row_3_count"] == "MISSING" and st["row_3_bin"] == "MISSING"
+    S.load_schema.cache_clear()
+
+
 def test_unused_table_row_is_not_missing(tmp_path, monkeypatch):
     fields = [{"name": "specimen_id", "label": "ID", "type": "text", "page": 1}] + [
         {"name": f"iso_{r}_{c}", "label": f"Isolate {r} {c}", "type": "text", "page": 1}

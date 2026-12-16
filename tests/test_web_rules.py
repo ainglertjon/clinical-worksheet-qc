@@ -55,14 +55,20 @@ NA_LINK_FIELDS = [
     F("gs_comments", required=False), F("gs_comments_na", "checkbox"),       # exact name beats a looser match
     F("time"), F("collection_time"), F("time_read"), F("time_na", "checkbox"),  # time_na is only time's box
     F("row_3_qty"), F("row_3_org"), F("row_3_na", "checkbox"),                  # a row's N/A box covers the row
-    F("wbc", na="nope"), F("rbc", na="wbc_box"), F("wbc_box", "checkbox"),
+    F("wbc", na="nope"), F("rbc", na="wbc_box"), F("wbc_box", "checkbox", label="N/A"),
     F("squames", na="-"), F("squames_na", "checkbox"),                          # "-" turns the auto link off
     F("flag", "checkbox", na="wbc_box"),                                        # a checkbox never has an N/A box
     F("org_gram"), F("org_gram_stain"), F("org_gram_na", "checkbox"),          # org_gram is not a row id (one letter or number)
+    # the DEMO-1001 culture forms: "Isolate D N/A" named row_4_isolate_na covers the row; a UTC box is not an N/A box
+    F("row_4_count"), F("row_4_bin"), F("row_4_bin_na", "checkbox", label="N/A"),
+    F("row_4_isolate_na", "checkbox", label="Isolate D N/A"),
+    F("row_5_count_1ul", na="row_5_count_1ul_na"), F("row_5_count_1ul_na", "checkbox", label="UTC"),
+    F("row_5_isolate_na", "checkbox", label="Isolate E N/A"),
 ]
 NA_LINKS = {"row_1_morphology": "morphology_na", "comments": "comments_na", "gs_comments": "gs_comments_na",
             "time": "time_na", "row_3_qty": "row_3_na", "row_3_org": "row_3_na", "rbc": "wbc_box",
-            "org_gram": "org_gram_na"}
+            "org_gram": "org_gram_na", "row_4_count": "row_4_isolate_na", "row_4_bin": "row_4_bin_na",
+            "row_5_count_1ul": "row_5_isolate_na"}
 
 
 def test_na_links_explicit_and_by_name():
@@ -106,6 +112,43 @@ def test_na_tick_still_compared_with_export():
     read = {"specimen_id": R("DEMO-0001"), "comments": R(None), "comments_na": R("checked")}
     assert statuses(fields, read, {"comments": "Comments"}, {"Comments": "plate re-read"})["comments"][0] == "MISMATCH"
     assert statuses(fields, read, {"comments": "Comments"}, {"Comments": ""})["comments"][0] == "BLANK"
+
+
+ROW_NA_FIELDS = [F("specimen_id"), F("row_3_count", "number"), F("row_3_bin"),
+                 F("row_3_bin_na", "checkbox", label="N/A"), F("row_3_isolate_na", "checkbox", label="Isolate C N/A"),
+                 F("row_3_utc", "checkbox", label="UTC")]
+ROW_NA_CASES = [  # (row box, row box confidence, bin's own box, UTC) -> (count, bin)
+    ("checked", 0.95, "unchecked", "unchecked", "NOT_IN_EXPORT", "NOT_IN_EXPORT"),  # the row's N/A covers every entry
+    ("unchecked", 0.95, "unchecked", "unchecked", "MISSING", "MISSING"),
+    ("unchecked", 0.95, "checked", "unchecked", "MISSING", "NOT_IN_EXPORT"),        # the bin's own box still works
+    ("checked", 0.5, "unchecked", "unchecked", "REVIEW", "MISSING"),                # an unclear row tick answers nothing
+    ("unchecked", 0.95, "unchecked", "checked", "MISSING", "MISSING"),              # UTC is not N/A
+]
+
+
+@pytest.mark.parametrize("row,conf,own,utc,count,bin_", ROW_NA_CASES)
+def test_row_na_box_covers_the_whole_row(row, conf, own, utc, count, bin_):
+    read = {"specimen_id": R("DEMO-0001"), "row_3_count": R(None), "row_3_bin": R(None),
+            "row_3_bin_na": R(own), "row_3_isolate_na": R(row, conf), "row_3_utc": R(utc)}
+    st = statuses(ROW_NA_FIELDS, read)
+    assert (st["row_3_count"][0], st["row_3_bin"][0]) == (count, bin_)
+
+
+def test_python_reviewer_covers_rows_the_same_way():
+    import sys
+    sys.path.insert(0, str(ROOT / "src"))
+    from cwqc.extract import FieldReading
+    from cwqc.review import na_for, na_links, row_na
+    na, rna = na_links(ROW_NA_FIELDS), row_na(ROW_NA_FIELDS)
+    got = []
+    for row, conf, own, _utc, _c, _b in ROW_NA_CASES:
+        rd = {"row_3_isolate_na": FieldReading(row, conf), "row_3_bin_na": FieldReading(own, 0.95)}
+        got.append([na_for(n, na, rna, rd) for n in ("row_3_count", "row_3_bin")])
+    js = run_js(f"""const fs={json.dumps(ROW_NA_FIELDS)},na=naLinks(fs),rna=rowNa(fs);
+console.log(JSON.stringify({json.dumps([[c[0], c[1], c[2]] for c in ROW_NA_CASES])}.map(([row,conf,own])=>{{
+  const rd={{row_3_isolate_na:{{value:row,confidence:conf}},row_3_bin_na:{{value:own,confidence:.95}}}};
+  return ['row_3_count','row_3_bin'].map(n=>naFor(n,na,rna,rd)??null)}})))""")
+    assert js == got
 
 
 def test_required_blank_without_na_box_unchanged():
