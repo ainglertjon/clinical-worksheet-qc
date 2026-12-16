@@ -341,6 +341,29 @@ GROUP_CASES = {
     "no box against N": (YESNO, {"frozen_yes": "Frozen", "frozen_no": "Frozen"},
         {"specimen_id": R("DEMO-0001"), "frozen_yes": R("unchecked"), "frozen_no": R("checked")}, {"Frozen": "N"},
         {"frozen_no": "MATCH", "frozen_yes": "SHARED"}),
+    "a ticked no box against an empty export": (YESNO, {"frozen_yes": "Frozen", "frozen_no": "Frozen"},
+        {"specimen_id": R("DEMO-0001"), "frozen_yes": R("unchecked"), "frozen_no": R("checked")}, {"Frozen": ""},
+        {"frozen_no": "MISMATCH", "frozen_yes": "SHARED"}),
+    "an entry whose N/A box is ticked is skipped": (NA_DUP, {"received": "Received", "received_p2": "Received"},
+        {"specimen_id": R("DEMO-0001"), "received": R("2026-04-13"), "received_p2": R(None),
+         "received_p2_na": R("checked")}, {"Received": "2026-04-13"},
+        {"received": "MATCH", "received_p2": "SHARED"}),
+    "N/A or a dash carries nothing": (GROUP_FIELDS, GROUP_COLS,
+        {**group_read("Klebsiella", "pneumoniae"), "species_escherichia": R("-"), "species_enterobacter": R("N/A")},
+        {"Genus": "Klebsiella", "Species": "pneumoniae"},
+        {"species_klebsiella": "MATCH", "species_escherichia": "SHARED", "species_enterobacter": "SHARED"}),
+    "N/A against an empty export is blank on both": (GROUP_FIELDS, GROUP_COLS,
+        {**group_read(), "species_klebsiella": R("N/A")}, {"Genus": "", "Species": ""},
+        {"species_klebsiella": "BLANK", "genus_klebsiella": "BLANK"}),
+    "a ticked box outside any set does not pick the lead": (GROUP_FIELDS + [F("media_enterobacter", "checkbox")],
+        GROUP_COLS, {**group_read(), "media_enterobacter": R("checked")}, {"Genus": "Klebsiella", "Species": ""},
+        {"genus_klebsiella": "MISMATCH", "genus_enterobacter": "SHARED"}),
+    "a required entry of an unused row is skipped": (
+        [F("specimen_id"), F("row_1_org"), F("row_1_qty"), F("row_2_org"), F("row_2_qty")],
+        {"row_1_org": "Organism", "row_2_org": "Organism", "row_1_qty": "Qty", "row_2_qty": "Qty"},
+        {"specimen_id": R("DEMO-0001"), "row_1_org": R("E. coli"), "row_1_qty": R("3+"),
+         "row_2_org": R(None), "row_2_qty": R(None)}, {"Organism": "E. coli", "Qty": "3+"},
+        {"row_1_org": "MATCH", "row_2_org": "SHARED", "row_2_qty": "SHARED"}),
     "an entry with its own N/A box is never skipped": (NA_DUP, {"received": "Received", "received_p2": "Received"},
         {"specimen_id": R("DEMO-0001"), "received": R("2026-04-13"), "received_p2": R(None),
          "received_p2_na": R("unchecked")}, {"Received": "2026-04-13"},
@@ -387,6 +410,13 @@ def test_python_reviewer_agrees_on_pick_one_sets(tmp_path, monkeypatch, case):
 console.log(JSON.stringify(tally(compare({{read:{json.dumps(read)},file:{{name:'x.pdf'}}}},f))))""")
     sc = RV.score(rows)
     assert (t["match"], t["mismatch"], t["cmp"]) == (sc["match"], sc["mismatch"], sc["compared"])
+
+
+def test_a_set_box_keeps_its_own_reading_for_cross_checks(tmp_path, monkeypatch):
+    fields, cols, read, rec, _ = GROUP_CASES["ticked genus and its species"]
+    _, rows = py_review(tmp_path, monkeypatch, fields, cols, read, rec)
+    by = {r.field: r for r in rows}
+    assert by["genus_klebsiella"].status == "MATCH" and by["genus_klebsiella"].worksheet == "checked"
 
 
 def test_workbook_lists_set_entries(tmp_path, monkeypatch):

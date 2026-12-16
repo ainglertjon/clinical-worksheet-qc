@@ -259,31 +259,48 @@ def shared_columns(fields: list[dict], col_of: dict) -> dict[str, list[dict]]:
     return out
 
 
-def in_set(f, g, fields, readings, na):
-    """(value reading, type) a set's entry is compared as, or None when it is not compared (SHARED).
-    When nothing in the set is filled, one entry stands for the blank: the one paired by name with a
-    ticked box elsewhere on the form, else the first. Same rule as inSet() in web/index.html."""
+def _nil(v) -> bool:
+    """Nothing written, or N/A / "-": blank, as the page's norm() has it."""
+    return blank(v) or re.fullmatch(r"(n/?a|not applicable|-+|null)", str(v).strip(), re.I) is not None
+
+
+def _yn(v):
+    low = str(v if v is not None else "").strip().lower()
+    return "yes" if low in ("yes", "y", "true", "1") else "no" if low in ("no", "n", "false", "0") else v
+
+
+def in_set(f, g, fields, readings, na, unused, boxes):
+    """(value reading, type, yes/no?) a set's entry is compared as, or None when it is not compared
+    (SHARED). When nothing in the set is filled, one entry stands for the blank: the one paired by name
+    with a ticked box of another set, else the first. N/A or "-" carries nothing. Never skipped: a
+    required entry (unless its table row is unused), an unsure reading, and a blank entry whose own N/A
+    box is not clearly ticked. A box labelled Yes/No is compared as yes/no. Same rule as inSet() in
+    web/index.html."""
     def val(y):
         return (readings.get(y["name"]) or X.FieldReading(None, 0.0)).value
 
     def carry(y):
-        return is_checked(val(y)) if y["type"] == "checkbox" else not blank(val(y))
+        return is_checked(val(y)) if y["type"] == "checkbox" else not _nil(val(y))
 
     r = readings.get(f["name"]) or X.FieldReading(None, 0.0, "not read")
+    nb = readings.get(na[f["name"]]) if f["name"] in na else None
+    na_open = f["name"] in na and not (nb is not None and is_checked(nb.value) and not nb.needs_review)
     if carry(f) and f["type"] == "checkbox" and _OTHER.search(str(f["label"])) \
             and any(y["type"] != "checkbox" and carry(y) for y in g):
         return None  # "Other" ticked: its written line is compared
-    if not carry(f) and not r.needs_review and (f["type"] == "checkbox" or not required(f)) and f["name"] not in na:
-        lead = next((y for y in g if any(z["type"] == "checkbox" and z is not y and _suffix(z) == _suffix(y)
+    if not carry(f) and not r.needs_review and not na_open \
+            and (f["type"] == "checkbox" or not f.get("required") or f["name"] in unused):
+        lead = next((y for y in g if any(z["name"] in boxes and z not in g and _suffix(z) == _suffix(y)
                                          and is_checked(val(z)) for z in fields)), g[0])
         if any(carry(y) for y in g) or f is not lead:
             return None
     if f["type"] != "checkbox":
-        return r, f["type"]
+        return r, f["type"], False
     lab = str(f["label"]).strip()
     if carry(f):
-        return X.FieldReading(lab, r.confidence, r.evidence), ("checkbox" if lab.lower() in BOOL else "choice")
-    return X.FieldReading(None, r.confidence, r.evidence), "choice"
+        yn = lab.lower() in BOOL
+        return X.FieldReading(_yn(lab) if yn else lab, r.confidence, r.evidence), "choice", yn
+    return X.FieldReading(None, r.confidence, r.evidence), "choice", False
 
 
 def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_values=None) -> list[Row]:
@@ -312,13 +329,15 @@ def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_value
     unused = unused_rows(fields, e.fields)
     col_of = {k: (m.get("column") or " | ".join(m["columns"])) for k, m in maps.items()}
     groups = shared_columns(fields, col_of)
+    boxes = {f["name"] for lst in groups.values() for f in lst if f["type"] == "checkbox"}
 
     for f in fields:
         r = e.fields.get(f["name"]) or X.FieldReading(None, 0.0, "not read")
         ftype = f["type"]
         g = groups.get(col_of.get(f["name"]))
+        raw, yn = r, False
         if g:
-            got = in_set(f, g, fields, e.fields, na)
+            got = in_set(f, g, fields, e.fields, na, unused, boxes)
             if got is None:
                 rows.append(Row(str(sid), form_id, f["name"], f["label"], r.value,
                                 edc_value(rec, maps[f["name"]]) if rec is not None else None, col_of[f["name"]],
@@ -326,7 +345,7 @@ def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_value
                                 "; ".join(filter(None, ["another entry of this set carries the export column", r.evidence])),
                                 rec is not None))
                 continue
-            r, ftype = got
+            r, ftype, yn = got
         if f["name"] == "specimen_id" and close_id is not None:
             rows.append(Row(str(sid), form_id, f["name"], f["label"], r.value, None, None, round(r.confidence, 2),
                             "REVIEW", f"no record for {r.value!r}; the export has {close_id}, one character away: "
@@ -374,10 +393,12 @@ def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_value
             if r.needs_review:
                 status = "REVIEW"
             else:
-                status = "MATCH" if same(r.value, edc, ftype) else "MISMATCH"
-                if g and blank(r.value) and blank(edc):
+                status = "MATCH" if same(r.value, _yn(edc) if yn else edc, ftype) else "MISMATCH"
+                if g and _nil(r.value) and _nil(edc):
                     status = "BLANK"  # nothing on either side, as the page has it
-        rows.append(Row(str(sid), form_id, f["name"], f["label"], r.value, edc, col,
+        # a set's box keeps its own reading (checked/unchecked) for the cross-checks, as on the page
+        shown = raw.value if g and f["type"] == "checkbox" else r.value
+        rows.append(Row(str(sid), form_id, f["name"], f["label"], shown, edc, col,
                         round(r.confidence, 2), status, r.evidence, rec is not None))
     return rows
 
