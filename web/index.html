@@ -303,7 +303,7 @@ function drawAll(){const f=F();$('formName').value=f.name;drawFormTabs();
 // ---------- step 1: define every field of the selected type
 const OPTIONAL=/(^|_)(notes?|comments?|remarks?|other|specify)(_|$)/;
 const fmsg=(f,k,t,err)=>{f[k]=t;if(f===F())say(k==='msg1'?'m1':'m2',t,err)};
-async function setBlank(files,f=F()){fmsg(f,'msg1','Preparing pages…');try{f.blank=[];f.text=null;for(const x of files)f.blank.push(...await toImages(x));f.urls=f.blank.map(b=>URL.createObjectURL(b));
+async function setBlank(files,f=F()){fmsg(f,'msg1','Preparing pages…');try{f.blank=[];f.text=null;delete f.title;for(const x of files)f.blank.push(...await toImages(x));f.urls=f.blank.map(b=>URL.createObjectURL(b));
   if(f===F())drawAll();
   try{f.text=await printed(files,f.blank,n=>fmsg(f,'msg1',`Reading printed text (OCR), page ${n} of ${f.blank.length}…`));fmsg(f,'msg1',`${f.text.lines.length} lines of printed text read from ${f.text.src}.`)}
   catch{f.text=null;fmsg(f,'msg1','Printed text could not be read; the images will be used alone.')}
@@ -498,7 +498,7 @@ async function setFilled(files){const add=files.map(file=>({file,form:typeFor(fi
   for(const q of open){q.state='finding its type…';drawQueue();
     try{const img=(await toImages(q.file,1)).slice(0,1);q.imgs=null;
       const r=await ask(`Which of these worksheet types is the attached page? Types (name, and the blank form's printed title): ${JSON.stringify(S.forms.map(f=>({name:f.name,title:typeTitle(f)||undefined})))}. Reply with only {"type": one of the names, or null if none fits}.`,{images:img,quick:true});
-      const f=S.forms.find(f=>f.name===r?.type);q.form=f?.uid||null;q.state=f?'waiting':'type not recognised: choose one'}catch(e){q.state='choose a type'}drawQueue();ready()}}
+      const f=S.forms.find(f=>f.name===r?.type)||S.forms.find(f=>r?.type&&typeTitle(f)===r.type);q.form=f?.uid||null;q.state=f?'waiting':'type not recognised: choose one'}catch(e){q.state='choose a type'}drawQueue();ready()}}
 drop('d3','f3',setFilled);
 function drawQueue(){$('queue').hidden=!S.filled.length;
   $('queue').tBodies[0].innerHTML=S.filled.map((q,i)=>`<tr><td>${esc(q.file.name)}</td><td><select data-i="${i}" aria-label="Worksheet type for ${esc(q.file.name)}">${q.form?'':'<option value="">Choose…</option>'}${S.forms.map(f=>`<option value="${f.uid}" ${f.uid===q.form?'selected':''}>${esc(f.name)}</option>`).join('')}</select></td>
@@ -534,15 +534,21 @@ $('stop').onclick=()=>{ctl?.abort();ctl={signal:{aborted:true}}};
 
 // ---------- comparing
 // A worksheet type's printed title: from defining its fields, else the top line of its blank's first page.
-function typeTitle(f){if(f.title)return f.title;const l=(f.text?.lines||[]).filter(l=>l.p===1).sort((a,b)=>a.y-b.y||a.x-b.x)[0];return l?l.t:''}
-// The type a filled worksheet's file name points to, by the words it shares with each type's name and title.
-// No answer (Claude then looks at the page) on a tie, or when the winner matched on its name alone and that
-// name starts another type's name: AST_staph_aureus says "AST", but it may be the ASTS form.
-function pickType(name,types){const stem=name.replace(/\.[^.]+$/,''),key=s=>normId(s);
-  const sc=types.map(t=>[overlap(stem,t.name+' '+(t.title||'')),t]).sort((a,b)=>b[0]-a[0]);
-  if(!sc.length||sc[0][0]<=0||(sc.length>1&&sc[0][0]===sc[1][0]))return null;
-  const w=sc[0][1],W=words(stem),nm=words(w.name),byName=![...words(w.title||'')].some(x=>W.has(x)&&!nm.has(x));
-  return byName&&types.some(t=>t!==w&&key(t.name).length>key(w.name).length&&key(t.name).startsWith(key(w.name)))?null:w.uid}
+function typeTitle(f){if(f.title)return f.title;const l=(f.text?.lines||[]).filter(l=>l.p===1).sort((a,b)=>a.y-b.y||a.x-b.x)[0];return l?l.t.slice(0,120):''}
+// The type a filled worksheet's file name points to: first by the words it shares with each type's name, then
+// with its printed title. Parts of the name holding a digit (DEMO-1001, CR-CP001-S022) are IDs, not words.
+// No answer (Claude then looks at the page) on a tie, or when the winner's one-word name starts another
+// one-word type name (AST and ASTS) and the title words do not settle which: AST_DEMO-1001 may be the ASTS form.
+function pickType(name,types){
+  const W=words(name.replace(/\.[^.]+$/,'').split(/[_\s]+/).filter(c=>!/\d/.test(c)).join(' '));if(!W.size||!types.length)return null;
+  const jac=s=>{const B=words(s);let n=0;for(const w of B)if(W.has(w))n++;return n/Math.max(1,new Set([...W,...B]).size)};
+  const hits=s=>[...words(s)].filter(w=>W.has(w)).length,key=s=>normId(s),one=t=>words(t.name).size===1;
+  const sc=types.map(t=>({t,n:jac(t.name),h:jac(t.title||'')})).sort((a,b)=>b.n-a.n||b.h-a.h),[a,b]=sc;
+  if(!a.n&&!a.h)return null;if(b&&a.n===b.n&&a.h===b.h)return null;
+  if(!a.n||!one(a.t))return a.t.uid;
+  const rivals=types.filter(t=>t===a.t||(one(t)&&key(t.name).length>key(a.t.name).length&&key(t.name).startsWith(key(a.t.name))));
+  if(rivals.length<2)return a.t.uid;
+  const ts=rivals.map(t=>[hits(t.title||''),t]).sort((x,y)=>y[0]-x[0]);return ts[0][0]>ts[1][0]?ts[0][1].uid:null}
 const MON={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
 const pad=n=>String(n).padStart(2,'0');const yr=y=>y<100?2000+y:y;
 function date(s){let m;s=String(s).trim();

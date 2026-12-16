@@ -319,6 +319,30 @@ def test_ambiguous_file_names_are_left_for_claude():
     assert pick(["GS_CX_DEMO-1001.pdf"], titles=False) == [None]  # a tie
 
 
+def test_id_parts_of_a_file_name_never_pick_a_type():
+    # the top printed line of a blank is often a study header holding the same code as the subject IDs
+    types = [("GS", "DEMO Study Gram Stain"), ("CX", "Culture Workup"), ("RUN", "Assay Run")]
+    assert pick(["DEMO-1001.pdf", "scan_DEMO-1001.pdf"], types=types) == [None, None]
+    types = [("GS", "CLIN-PNEUMO-001 CP001 Gram Stain"), ("CX", "Culture Workup")]
+    assert pick(["CR-CP001-S022-0295-1.pdf", "Gram_Stain_CR-CP001-S022-0295-1.pdf"], types=types) == [None, "GS"]
+
+
+def test_a_longer_name_does_not_make_a_named_file_ambiguous():
+    types = [("Gram Stain", "Gram Stain"), ("Gram Stain Review", "Gram Stain Review")]
+    assert pick(["Gram_Stain_DEMO-1001.pdf", "Gram_Stain_Review_DEMO-1001.pdf"], types=types) == \
+        ["Gram Stain", "Gram Stain Review"]
+    types = [("RUN", "Assay Run"), ("RUN QC", "Assay Run QC")]
+    assert pick(["RUN_DEMO-1001.pdf"], types=types) == ["RUN"]
+    # a one-word name that starts another stays ambiguous unless the titles settle it
+    assert pick(["AST_DEMO-1001.pdf"]) == [None]
+    assert pick(["CX_DEMO-1001.pdf"], types=[("CX", "Culture Workup"), ("CXR", "Culture Review")]) == [None]
+
+
+def test_the_name_counts_before_a_long_title():
+    types = [("GS", "Stain"), ("CX", "Culture workup plates media counts bins isolates organisms reads notes dates times")]
+    assert pick(["CX_stain_DEMO-1001.pdf"], types=types) == ["CX"]
+
+
 def test_type_title_falls_back_to_the_top_printed_line():
     got = run_js("""console.log(JSON.stringify([typeTitle({title:'Culture Workup'}),
   typeTitle({text:{lines:[{p:1,x:70,y:3,t:'Form CX'},{p:1,x:5,y:3,t:'Culture Workup'},{p:1,x:5,y:9,t:'Specimen ID'}]}}),
