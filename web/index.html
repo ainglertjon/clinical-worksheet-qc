@@ -215,7 +215,7 @@ const MODEL='claude-sonnet-5-5',QUICK='claude-haiku-5-5';
 let sample=null,downloads=null,ctl=null,mode=null,apiKey='';
 if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const say=(id,t,err)=>{const m=$(id);m.textContent=t;m.classList.toggle('err',!!err)};
-const ERR={not_granted:'Claude was not allowed for this page.',rate_limited:'Too many requests just now; wait a minute and try again.',refused:'Claude declined to read this file.',invalid_json:'Claude’s answer could not be read; try again.',session_expired:'Sign in to Claude again.',image_rejected:'One of the pages could not be sent; try a smaller or different file.',sampling_disabled:'Claude is not available on this account.',no_claude:'Connect to Claude first (top of the page).'};
+const ERR={not_granted:'Claude was not allowed for this page.',rate_limited:'Too many requests just now; wait a minute and try again.',refused:'Claude declined to read this file.',invalid_json:'Claude’s answer could not be read; try again.',truncated:'Claude’s answer was cut off: too long for one reply. If this worksheet type holds several different forms, give each form its own type; otherwise try again with fewer pages.',session_expired:'Sign in to Claude again.',image_rejected:'One of the pages could not be sent; try a smaller or different file.',sampling_disabled:'Claude is not available on this account.',no_claude:'Connect to Claude first (top of the page).'};
 const why=e=>ERR[e?.code]||(e?.message?String(e.message):'Something went wrong; try again.');
 const normId=s=>String(s??'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const snake=s=>String(s||'field').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'field';
@@ -227,6 +227,10 @@ const overlap=(a,b)=>{const A=words(a),B=words(b);let n=0;for(const w of A)if(B.
 function parseJSON(t){t=String(t||'').trim();try{return JSON.parse(t)}catch{}const f=t.match(/```(?:json)?\s*([\s\S]*?)```/);if(f)try{return JSON.parse(f[1])}catch{}
   const a=Math.min(...['{','['].map(c=>{const i=t.indexOf(c);return i<0?1e9:i})),b=Math.max(t.lastIndexOf('}'),t.lastIndexOf(']'));
   if(a<b)try{return JSON.parse(t.slice(a,b+1))}catch{}throw{code:'invalid_json',message:'Claude’s answer could not be read; try again.'}}
+// A reply that stopped early is not an unreadable one: say why, before trying to read it.
+function replyCheck(j){if(j?.stop_reason==='max_tokens')throw{code:'truncated'};if(j?.stop_reason==='refusal')throw{code:'refused'}}
+// Many pages under one worksheet type are usually several forms: each needs its own type.
+function pagesNote(n){return n>4?` ${n} pages: if these are different forms, give each form its own worksheet type (Add a worksheet type).`:''}
 const b64=async blob=>{const u=new Uint8Array(await blob.arrayBuffer());let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)};
 async function ask(prompt,{images=[],quick=false,signal}={}){
   if(mode==='artifact')return sample.json(prompt,{images:images.length?images:undefined,modelTier:quick?'quick':undefined,signal});
@@ -238,7 +242,7 @@ async function ask(prompt,{images=[],quick=false,signal}={}){
     :await fetch('https://api.anthropic.com/v1/messages',{method:'POST',signal,body,headers:{'content-type':'application/json','x-api-key':apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'}});
   const j=await r.json().catch(()=>({}));
   if(!r.ok)throw{code:r.status===429?'rate_limited':'api',message:j?.error?.message||`Claude API error ${r.status}`};
-  return parseJSON((j.content||[]).filter(c=>c.type==='text').map(c=>c.text).join(''))}
+  replyCheck(j);return parseJSON((j.content||[]).filter(c=>c.type==='text').map(c=>c.text).join(''))}
 function connected(m,head,text){mode=m;$('connHead').textContent=head;$('connText').textContent=text;$('keyRow').hidden=m!=='key-needed';if(m==='key-needed')mode=null;ready()}
 $('useKey').onclick=()=>{const k=$('key').value.trim();if(!/^sk-ant-/.test(k)){$('connText').textContent='That does not look like an Anthropic API key (sk-ant-…).';return}
   apiKey=k;$('key').value='';connected('key','Reading with your API key','Kept in this tab only and sent only to api.anthropic.com. Usage is billed to that key. Reload the page to forget it.')};
@@ -305,7 +309,7 @@ const OPTIONAL=/(^|_)(notes?|comments?|remarks?|other|specify)(_|$)/;
 const fmsg=(f,k,t,err)=>{f[k]=t;if(f===F())say(k==='msg1'?'m1':'m2',t,err)};
 async function setBlank(files,f=F()){fmsg(f,'msg1','Preparing pages…');try{f.blank=[];f.text=null;for(const x of files)f.blank.push(...await toImages(x));f.urls=f.blank.map(b=>URL.createObjectURL(b));
   if(f===F())drawAll();
-  try{f.text=await printed(files,f.blank,n=>fmsg(f,'msg1',`Reading printed text (OCR), page ${n} of ${f.blank.length}…`));fmsg(f,'msg1',`${f.text.lines.length} lines of printed text read from ${f.text.src}.`)}
+  try{f.text=await printed(files,f.blank,n=>fmsg(f,'msg1',`Reading printed text (OCR), page ${n} of ${f.blank.length}…`));fmsg(f,'msg1',`${f.text.lines.length} lines of printed text read from ${f.text.src}.`+pagesNote(f.blank.length))}
   catch{f.text=null;fmsg(f,'msg1','Printed text could not be read; the images will be used alone.')}
   ready();if(mode)return define(f)}catch(e){fmsg(f,'msg1',why(e),true)}}
 drop('d1','f1',files=>setBlank(files));
@@ -328,7 +332,7 @@ Example: {"title":"Gram Stain Worksheet","fields":[{"name":"specimen_id","label"
       return{name:k,label:String(x.label||k),type,options:Array.isArray(x.options)?x.options.map(String):[],page:Number.isInteger(x.page)?x.page:1,
         required:typeof x.required==='boolean'?x.required:(type!=='checkbox'&&!OPTIONAL.test(k)),box:box(x.box),...(x.na?{na:x.na==='-'?'-':snake(x.na)}:{})}});
     f.subject=(f.fields.find(x=>/subject|specimen|patient|participant|sample.?(id|no|num)|accession/i.test(x.name+' '+x.label))||{}).name||null;
-    f.map={};fmsg(f,'msg1',`${f.fields.length} fields defined. Correct anything wrong; nothing else needs doing here.`);if(f===F())drawAll();else drawFormTabs();
+    f.map={};fmsg(f,'msg1',`${f.fields.length} fields defined. Correct anything wrong; nothing else needs doing here.`+pagesNote(f.blank.length));if(f===F())drawAll();else drawFormTabs();
     if(f.columns.length)match(f);nameSuggest();suggest(true)}catch(e){fmsg(f,'msg1',why(e),true)}finally{f.busy=false;ready()}}
 function drawFields(){const f=F(),tb=$('fields').tBodies[0];$('fields').hidden=$('fieldActs').hidden=!f.fields.length;
   const nbox=f.fields.filter(x=>x.type==='checkbox').map(x=>x.name),auto=naLinks(f.fields.map(({na,...x})=>x));
