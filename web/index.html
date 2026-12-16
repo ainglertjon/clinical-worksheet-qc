@@ -139,7 +139,7 @@ details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;alig
     <p class="muted">One file per worksheet: a PDF, or a photo for a one-page form. Each file is given a worksheet type (from its name, or by Claude); change it if wrong. The subject ID is read from the page; if it can't be, the file name is used.</p>
     <label class="drop" id="d3"><input type="file" id="f3" accept="application/pdf,image/png,image/jpeg,image/webp" multiple><span class="small muted">or drop them here</span></label>
     <div class="scroll"><table class="stack small" id="queue" hidden><thead><tr><th>File</th><th>Worksheet type</th><th>Status</th><th></th></tr></thead><tbody></tbody></table></div>
-    <div class="acts"><button class="go" id="review" disabled>Review worksheets</button><button id="stop" hidden>Stop</button><button id="clearFilled">Clear the list</button><span class="msg" id="m3"></span></div>
+    <div class="acts"><button class="go" id="review" disabled aria-describedby="reviewWhy">Review worksheets</button><span class="msg muted" id="reviewWhy" aria-live="polite"></span><button id="stop" hidden>Stop</button><button id="clearFilled">Clear the list</button><span class="msg" id="m3"></span></div>
   </div>
 </section>
 </main>
@@ -240,6 +240,7 @@ async function ask(prompt,{images=[],quick=false,signal}={}){
   if(!r.ok)throw{code:r.status===429?'rate_limited':'api',message:j?.error?.message||`Claude API error ${r.status}`};
   return parseJSON((j.content||[]).filter(c=>c.type==='text').map(c=>c.text).join(''))}
 function connected(m,head,text){mode=m;$('connHead').textContent=head;$('connText').textContent=text;$('keyRow').hidden=m!=='key-needed';if(m==='key-needed')mode=null;ready()}
+$('key').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('useKey').click()}});
 $('useKey').onclick=()=>{const k=$('key').value.trim();if(!/^sk-ant-/.test(k)){$('connText').textContent='That does not look like an Anthropic API key (sk-ant-…).';return}
   apiKey=k;$('key').value='';connected('key','Reading with your API key','Kept in this tab only and sent only to api.anthropic.com. Usage is billed to that key. Reload the page to forget it.')};
 
@@ -640,6 +641,13 @@ function crossCheck(){S.cross=[];const subj=new Map();
     // both entries are the subject ID and differ by one character: still a problem, but likely a misread
     if(status==='FAIL'&&c.rel==='same'&&byUid(c.a.f)?.subject===c.a.field&&byUid(c.b.f)?.subject===c.b.field&&oneOff(A?.value,B?.value)){status='REVIEW';why+=': one character apart, possibly a misread; check both pages'}
     S.cross.push({kind:'cross',c,subject:g.id,status,why,a:{q:qa,x:xa,f:byUid(c.a.f),r:A},b:{q:qb,x:xb,f:byUid(c.b.f),r:B}})}}
+// Why "Review worksheets" cannot run yet, in the order the steps are done; '' when it can.
+function reviewBlock(ok,filled,lookup){
+  if(!ok)return'Connect first: paste an API key at the top and press Use this key (or Enter).';
+  if(!filled.length)return'Drop filled worksheets above.';
+  if(!filled.some(q=>q.form))return'Choose a worksheet type for each file.';
+  if(!filled.some(q=>q.form&&lookup(q.form)?.fields.length))return'Their worksheet type has no fields yet: define them from the blank form (step 1).';
+  return''}
 
 // ---------- results
 const LBL={MISSING:'Missing entry',MISMATCH:'Mismatch',REVIEW:'Review',MATCH:'Match',NO_RECORD:'No record',NOT_IN_EXPORT:'Not in export',BLANK:'Blank on both',FAIL:'Failed',PASS:'Passed',UNCHECKED:'Not checked'};
@@ -719,7 +727,7 @@ $('copySum').onclick=async()=>{const c=tally(S.out),cf=S.cross.filter(x=>['FAIL'
 // ---------- readiness, demo, connection
 function ready(){const ok=!!mode,f=F();$('readFields').disabled=!ok||!f.blank.length||f.busy;$('matchCols').disabled=!ok||!f.fields.length||!f.columns.length||f.busy;
   $('addCheck').disabled=!allFields().length;$('suggest').disabled=!ok||!allFields().length||suggesting;
-  $('review').disabled=!ok||!S.filled.some(q=>q.form&&byUid(q.form)?.fields.length)||!!ctl}
+  const why=ctl?'':reviewBlock(ok,S.filled,byUid);$('review').disabled=!!why||!!ctl;$('reviewWhy').textContent=why}
 $('demo').onclick=async()=>{const b=$('demo');b.disabled=true;try{const get=async(p,t)=>{const r=await fetch(p);if(!r.ok)throw new Error('Demo file missing: '+p);return new File([await r.blob()],p.split('/').pop(),{type:t})};
   S.forms=[newForm('Gram stain'),newForm('Assay run')];S.checks=[];S.sugg=[];S.dismissed=new Set();S.filled=[];S.cur=0;drawAll();
   const [g,a]=S.forms,jobs=[];
