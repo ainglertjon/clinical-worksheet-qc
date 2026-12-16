@@ -410,3 +410,159 @@ S.checks=[{name:'id',rel:'same',a:{f:'w1',field:'specimen_id'},b:{f:'w2',field:'
           {name:'wf',rel:'same',a:{f:'w1',field:'wf'},b:{f:'w2',field:'wf'}}];
 crossCheck();console.log(JSON.stringify(S.cross.map(x=>x.status)))""")
     assert got == ["REVIEW", "FAIL"]   # the workflow mismatch still fails
+
+
+# ---------- export columns shared by several entries (a pick-one set)
+GENUS = ["Klebsiella", "Escherichia", "Enterobacter"]
+GROUP_FIELDS = [F("specimen_id")] + [F(f"genus_{g.lower()}", "checkbox", label=g) for g in GENUS] + [
+    F("genus_other_box", "checkbox", label="Other")] + [
+    F(f"species_{g.lower()}", required=False) for g in GENUS] + [F("genus_other", required=False)]
+GROUP_COLS = {**{f"genus_{g.lower()}": "Genus" for g in GENUS}, "genus_other_box": "Genus", "genus_other": "Genus",
+              **{f"species_{g.lower()}": "Species" for g in GENUS}}
+
+
+def group_read(ticked=None, species=None, other=None):
+    read = {"specimen_id": R("DEMO-0001")}
+    for g in GENUS:
+        read[f"genus_{g.lower()}"] = R("checked" if g == ticked else "unchecked")
+        read[f"species_{g.lower()}"] = R(species if g == ticked else None)
+    read["genus_other_box"] = R("checked" if other else "unchecked")
+    read["genus_other"] = R(other)
+    return read
+
+
+TWICE = [F("specimen_id"), F("repeat_p1", "checkbox", label="Repeat performed"),
+         F("repeat_p2", "checkbox", label="Repeat performed")]
+YESNO = [F("specimen_id"), F("frozen_yes", "checkbox", label="Yes"), F("frozen_no", "checkbox", label="No")]
+NA_DUP = [F("specimen_id"), F("received"), F("received_p2", required=False),
+          F("received_p2_na", "checkbox", label="N/A")]
+# (fields, columns, readings, export record) -> statuses that must hold, on the page and in Python alike
+GROUP_CASES = {
+    "ticked genus and its species": (GROUP_FIELDS, GROUP_COLS, group_read("Klebsiella", "pneumoniae"),
+        {"Genus": "Klebsiella", "Species": "pneumoniae"},
+        {"genus_klebsiella": "MATCH", "species_klebsiella": "MATCH", "genus_escherichia": "SHARED",
+         "species_escherichia": "SHARED", "genus_other": "SHARED", "genus_other_box": "SHARED"}),
+    "wrong genus": (GROUP_FIELDS, GROUP_COLS, group_read("Klebsiella", "pneumoniae"),
+        {"Genus": "Escherichia", "Species": "coli"},
+        {"genus_klebsiella": "MISMATCH", "species_klebsiella": "MISMATCH", "genus_escherichia": "SHARED"}),
+    "nothing ticked": (GROUP_FIELDS, GROUP_COLS, group_read(), {"Genus": "Klebsiella", "Species": "pneumoniae"},
+        {"genus_klebsiella": "MISMATCH", "genus_escherichia": "SHARED", "species_klebsiella": "MISMATCH",
+         "species_escherichia": "SHARED"}),
+    "nothing on either side": (GROUP_FIELDS, GROUP_COLS, group_read(), {"Genus": "", "Species": ""},
+        {"genus_klebsiella": "BLANK", "species_klebsiella": "BLANK", "species_escherichia": "SHARED"}),
+    "species line under the ticked genus left blank": (GROUP_FIELDS, GROUP_COLS, group_read("Escherichia"),
+        {"Genus": "Escherichia", "Species": "coli"},
+        {"genus_escherichia": "MATCH", "species_escherichia": "MISMATCH", "species_klebsiella": "SHARED"}),
+    "other ticked and written": (GROUP_FIELDS, GROUP_COLS, group_read(other="Citrobacter"),
+        {"Genus": "Citrobacter", "Species": ""},
+        {"genus_other": "MATCH", "genus_other_box": "SHARED", "genus_klebsiella": "SHARED"}),
+    "same box printed twice is not a set": (TWICE, {"repeat_p1": "Repeat", "repeat_p2": "Repeat"},
+        {"specimen_id": R("DEMO-0001"), "repeat_p1": R("checked"), "repeat_p2": R("checked")}, {"Repeat": "Yes"},
+        {"repeat_p1": "MATCH", "repeat_p2": "MATCH"}),
+    "yes box against TRUE": (YESNO, {"frozen_yes": "Frozen", "frozen_no": "Frozen"},
+        {"specimen_id": R("DEMO-0001"), "frozen_yes": R("checked"), "frozen_no": R("unchecked")}, {"Frozen": "TRUE"},
+        {"frozen_yes": "MATCH", "frozen_no": "SHARED"}),
+    "yes box against Y": (YESNO, {"frozen_yes": "Frozen", "frozen_no": "Frozen"},
+        {"specimen_id": R("DEMO-0001"), "frozen_yes": R("checked"), "frozen_no": R("unchecked")}, {"Frozen": "Y"},
+        {"frozen_yes": "MATCH"}),
+    "no box against N": (YESNO, {"frozen_yes": "Frozen", "frozen_no": "Frozen"},
+        {"specimen_id": R("DEMO-0001"), "frozen_yes": R("unchecked"), "frozen_no": R("checked")}, {"Frozen": "N"},
+        {"frozen_no": "MATCH", "frozen_yes": "SHARED"}),
+    "a ticked no box against an empty export": (YESNO, {"frozen_yes": "Frozen", "frozen_no": "Frozen"},
+        {"specimen_id": R("DEMO-0001"), "frozen_yes": R("unchecked"), "frozen_no": R("checked")}, {"Frozen": ""},
+        {"frozen_no": "MISMATCH", "frozen_yes": "SHARED"}),
+    "an entry whose N/A box is ticked is skipped": (NA_DUP, {"received": "Received", "received_p2": "Received"},
+        {"specimen_id": R("DEMO-0001"), "received": R("2026-04-13"), "received_p2": R(None),
+         "received_p2_na": R("checked")}, {"Received": "2026-04-13"},
+        {"received": "MATCH", "received_p2": "SHARED"}),
+    "N/A or a dash carries nothing": (GROUP_FIELDS, GROUP_COLS,
+        {**group_read("Klebsiella", "pneumoniae"), "species_escherichia": R("-"), "species_enterobacter": R("N/A")},
+        {"Genus": "Klebsiella", "Species": "pneumoniae"},
+        {"species_klebsiella": "MATCH", "species_escherichia": "SHARED", "species_enterobacter": "SHARED"}),
+    "N/A against an empty export is blank on both": (GROUP_FIELDS, GROUP_COLS,
+        {**group_read(), "species_klebsiella": R("N/A")}, {"Genus": "", "Species": ""},
+        {"species_klebsiella": "BLANK", "genus_klebsiella": "BLANK"}),
+    "a ticked box outside any set does not pick the lead": (GROUP_FIELDS + [F("media_enterobacter", "checkbox")],
+        GROUP_COLS, {**group_read(), "media_enterobacter": R("checked")}, {"Genus": "Klebsiella", "Species": ""},
+        {"genus_klebsiella": "MISMATCH", "genus_enterobacter": "SHARED"}),
+    "a required entry of an unused row is skipped": (
+        [F("specimen_id"), F("row_1_org"), F("row_1_qty"), F("row_2_org"), F("row_2_qty")],
+        {"row_1_org": "Organism", "row_2_org": "Organism", "row_1_qty": "Qty", "row_2_qty": "Qty"},
+        {"specimen_id": R("DEMO-0001"), "row_1_org": R("E. coli"), "row_1_qty": R("3+"),
+         "row_2_org": R(None), "row_2_qty": R(None)}, {"Organism": "E. coli", "Qty": "3+"},
+        {"row_1_org": "MATCH", "row_2_org": "SHARED", "row_2_qty": "SHARED"}),
+    "a row marked N/A is skipped, not compared as N/A": (
+        [F("specimen_id"), F("row_1_org"), F("row_1_qty"), F("row_2_org"), F("row_2_qty"),
+         F("row_2_na", "checkbox", label="N/A")],
+        {"row_1_org": "Organism", "row_2_org": "Organism", "row_1_qty": "Qty", "row_2_qty": "Qty"},
+        {"specimen_id": R("DEMO-0001"), "row_1_org": R("E. coli"), "row_1_qty": R("3+"),
+         "row_2_org": R(None), "row_2_qty": R(None), "row_2_na": R("checked")}, {"Organism": "E. coli", "Qty": "3+"},
+        {"row_1_org": "MATCH", "row_2_org": "SHARED", "row_2_qty": "SHARED"}),
+    "a row with its N/A box unticked is still missing": (
+        [F("specimen_id"), F("row_1_org"), F("row_1_qty"), F("row_2_org"), F("row_2_qty"),
+         F("row_2_na", "checkbox", label="N/A")],
+        {"row_1_org": "Organism", "row_2_org": "Organism", "row_1_qty": "Qty", "row_2_qty": "Qty"},
+        {"specimen_id": R("DEMO-0001"), "row_1_org": R("E. coli"), "row_1_qty": R("3+"),
+         "row_2_org": R(None), "row_2_qty": R(None), "row_2_na": R("unchecked")}, {"Organism": "E. coli", "Qty": "3+"},
+        {"row_1_org": "MATCH", "row_2_org": "MISSING", "row_2_qty": "MISSING"}),
+    "an entry with its own N/A box is never skipped": (NA_DUP, {"received": "Received", "received_p2": "Received"},
+        {"specimen_id": R("DEMO-0001"), "received": R("2026-04-13"), "received_p2": R(None),
+         "received_p2_na": R("unchecked")}, {"Received": "2026-04-13"},
+        {"received": "MATCH", "received_p2": "MISSING"}),
+}
+
+
+def py_review(tmp_path, monkeypatch, fields, cols, read, rec):
+    import sys
+    sys.path.insert(0, str(ROOT / "src"))
+    from cwqc import export as E, mapping as M, review as RV, schema as S
+    monkeypatch.setattr(S, "LIBRARY", tmp_path)
+    monkeypatch.setattr(M, "MAPS", tmp_path / "maps")
+    S.load_schema.cache_clear()
+    S.save_form("GRP", {"title": "t", "pages": 1, "fields": fields})
+    x = tmp_path / "e.csv"
+    heads = sorted(set(cols.values()))
+    x.write_text("Subject," + ",".join(heads) + "\nDEMO-0001," + ",".join(rec.get(h, "") for h in heads) + "\n")
+    ex = E.load(x)
+    M.save("GRP", ex.forms()[0], [{"field": k, "column": c} for k, c in cols.items()], "Subject")
+    try:
+        return RV, RV.review_one(None, "GRP", ex, subject="DEMO-0001",
+                                 mock_values={k: v["value"] for k, v in read.items()})
+    finally:
+        S.load_schema.cache_clear()
+
+
+@pytest.mark.parametrize("case", GROUP_CASES)
+def test_a_pick_one_set_compares_only_what_is_filled(case):
+    fields, cols, read, rec, want = GROUP_CASES[case]
+    st = statuses(fields, read, cols, rec)
+    assert {k: st[k][0] for k in want} == want
+
+
+@pytest.mark.parametrize("case", GROUP_CASES)
+def test_python_reviewer_agrees_on_pick_one_sets(tmp_path, monkeypatch, case):
+    fields, cols, read, rec, want = GROUP_CASES[case]
+    RV, rows = py_review(tmp_path, monkeypatch, fields, cols, read, rec)
+    st = {r.field: r.status for r in rows}
+    assert {k: st[k] for k in want} == want
+    form = {"fields": fields, "subject": "specimen_id", "map": cols,
+            "records": {"demo0001": {"_id": "DEMO-0001", **rec}}}
+    t = run_js(f"""const f={json.dumps(form)};f.records=new Map(Object.entries(f.records));
+console.log(JSON.stringify(tally(compare({{read:{json.dumps(read)},file:{{name:'x.pdf'}}}},f))))""")
+    sc = RV.score(rows)
+    assert (t["match"], t["mismatch"], t["cmp"]) == (sc["match"], sc["mismatch"], sc["compared"])
+
+
+def test_a_set_box_keeps_its_own_reading_for_cross_checks(tmp_path, monkeypatch):
+    fields, cols, read, rec, _ = GROUP_CASES["ticked genus and its species"]
+    _, rows = py_review(tmp_path, monkeypatch, fields, cols, read, rec)
+    by = {r.field: r for r in rows}
+    assert by["genus_klebsiella"].status == "MATCH" and by["genus_klebsiella"].worksheet == "checked"
+
+
+def test_workbook_lists_set_entries(tmp_path, monkeypatch):
+    fields, cols, read, rec, _ = GROUP_CASES["ticked genus and its species"]
+    RV, rows = py_review(tmp_path, monkeypatch, fields, cols, read, rec)
+    assert {"SHARED", "MATCH"} <= {r.status for r in rows}
+    RV.write_workbook(rows, tmp_path / "out.xlsx")      # every status has a sort place and a colour
+    assert (tmp_path / "out.xlsx").exists()
