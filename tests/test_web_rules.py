@@ -22,13 +22,18 @@ const S={filled:[],checks:[],cross:[]};
 """
 
 
+def _line(prefix: str) -> str:
+    """One top-level line of the page, e.g. its word-overlap helpers."""
+    return next(ln for ln in PAGE.splitlines() if ln.startswith(prefix))
+
+
 def run_js(body: str):
     """Run `body` after the page's comparing code; it must end by printing JSON."""
     node = shutil.which("node")
     if not node:
         pytest.fail("Node is needed to test the browser page's rules")
     a, b = PAGE.index(START), PAGE.index(END)
-    script = STUBS + PAGE[a:b] + "\n" + body
+    script = STUBS + _line("const words=") + "\n" + _line("const overlap=") + "\n" + PAGE[a:b] + "\n" + body
     out = subprocess.run([node, "-"], input=script, capture_output=True, text=True, encoding="utf-8")
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
@@ -285,6 +290,40 @@ const mk=(rec)=>{{const f={{fields:{json.dumps(fields)},subject:'specimen_id',ma
   return tally(compare({{read:{{specimen_id:{{value:'DEMO-0001',confidence:.95}},count:{{value:null,confidence:.5}}}},file:{{name:'x.pdf'}}}},f))}};
 console.log(JSON.stringify([mk(true).cmp,mk(false).cmp,mk(true).review,mk(false).review]))""")
     assert got == [1, 0, 1, 1]
+
+
+# ---------- which worksheet type a filled file is
+DEMO_TYPES = [("GS", "Gram Stain Worksheet"), ("CX", "Culture Workup"), ("SSO", "Sample Setup Output"),
+              ("RUN", "Assay Run Worksheet"), ("AST", "AST: Enterobacterales"),
+              ("ASTS", "AST: Staphylococcus aureus Complex")]
+DEMO_FILES = {"GS_gram_stain_DEMO-1001.pdf": "GS", "CX_culture_workup_DEMO-1001.pdf": "CX",
+              "SSO_sample_setup_output_DEMO-1001.pdf": "SSO", "RUN_assay_run_DEMO-1001.pdf": "RUN",
+              "AST_enterobacterales_DEMO-1001.pdf": "AST", "AST_staph_aureus_DEMO-1001.pdf": "ASTS"}
+
+
+def pick(files, titles=True, types=DEMO_TYPES):
+    ts = [{"uid": n, "name": n, "title": t if titles else ""} for n, t in types]
+    return run_js(f"console.log(JSON.stringify({json.dumps(list(files))}.map(n=>pickType(n,{json.dumps(ts)}))))")
+
+
+def test_file_names_pick_the_type_by_name_and_title():
+    assert pick(DEMO_FILES) == list(DEMO_FILES.values())   # the DEMO-1001 run put the S. aureus file under AST
+
+
+def test_ambiguous_file_names_are_left_for_claude():
+    got = dict(zip(DEMO_FILES, pick(DEMO_FILES, titles=False)))
+    assert got["AST_staph_aureus_DEMO-1001.pdf"] is None    # "AST" also starts "ASTS": not a guess
+    assert got["AST_enterobacterales_DEMO-1001.pdf"] is None
+    assert got["GS_gram_stain_DEMO-1001.pdf"] == "GS"        # unambiguous names still work without titles
+    assert pick(["scan7.pdf"]) == [None]                     # nothing in common
+    assert pick(["GS_CX_DEMO-1001.pdf"], titles=False) == [None]  # a tie
+
+
+def test_type_title_falls_back_to_the_top_printed_line():
+    got = run_js("""console.log(JSON.stringify([typeTitle({title:'Culture Workup'}),
+  typeTitle({text:{lines:[{p:1,x:70,y:3,t:'Form CX'},{p:1,x:5,y:3,t:'Culture Workup'},{p:1,x:5,y:9,t:'Specimen ID'}]}}),
+  typeTitle({})]))""")
+    assert got == ["Culture Workup", "Culture Workup", ""]
 
 
 # ---------- the subject ID
