@@ -132,16 +132,45 @@ def blank(v) -> bool:
 
 _NA_NAME = re.compile(r"^(?:(.+?)_na|na_(.+))$")
 _ROW_ID = re.compile(r"^(?:row|isolate|iso|line|org|organism)_(?:[a-z]|\d+)$")
+_ROW_NAME = re.compile(r"^(" + _ROW_ID.pattern[1:-1] + r")_")  # row_2_qty -> row_2
+_ROW_NA = re.compile(r"^(" + _ROW_ID.pattern[1:-1] + r")_(?:(?:row|isolate|iso|line|org|organism)_)?na$")
+na_box = T.na_box
+
+
+def row_na_boxes(fields: list[dict]) -> dict[str, str]:
+    """Table row -> its N/A box: row_2_na, or row_2_isolate_na for "Isolate B N/A". A box that is
+    an entry's own (row_1_organism_na beside row_1_organism) is never the row's."""
+    out, names = {}, {f["name"] for f in fields}
+    for f in sorted(fields, key=lambda f: f["name"]):
+        m = _ROW_NA.match(f["name"]) if na_box(f) and f["name"][:-3] not in names else None
+        if m and m.group(1) not in out:
+            out[m.group(1)] = f["name"]
+    return out
+
+
+def row_na(fields: list[dict]) -> dict[str, str]:
+    """Entry name -> its row's N/A box, for every entry of a row that has one (entries set to
+    "-" excepted). Same rule as rowNa() in web/index.html."""
+    rows = row_na_boxes(fields)
+    out = {}
+    for f in fields:
+        if f["type"] == "checkbox" or f.get("na") == "-":
+            continue
+        m = _ROW_NAME.match(f["name"])
+        if m and m.group(1) in rows:
+            out[f["name"]] = rows[m.group(1)]
+    return out
 
 
 def na_links(fields: list[dict]) -> dict[str, str]:
     """Entry name -> name of the N/A checkbox that belongs to it.
 
     The template's "na" wins ("-" = no N/A box). Otherwise a checkbox named <base>_na (or
-    na_<base>) covers the entry named exactly <base>; when <base> is a table row (row_2,
-    isolate_b) it covers every entry of that row. Anything looser links the wrong entries
-    (time_na is not collection_time's box). Same rule as naLinks() in web/index.html."""
-    boxes = [f["name"] for f in fields if f["type"] == "checkbox"]
+    na_<base>) covers the entry named exactly <base>; a table row's N/A box (row_2_na, or
+    row_2_isolate_na) covers every entry of that row. Anything looser links the wrong entries
+    (time_na is not collection_time's box). Only a box printed as N/A counts (na_box).
+    Same rule as naLinks() in web/index.html."""
+    boxes = [f["name"] for f in fields if na_box(f)]
     entries = [f for f in fields if f["type"] != "checkbox"]
     out, off = {}, set()
     for f in entries:
@@ -159,18 +188,20 @@ def na_links(fields: list[dict]) -> dict[str, str]:
         k = base(b)
         if k in names and k not in out and k not in off:
             out[k] = b
-    for b in sorted(boxes):
-        k = base(b)
-        if not k or not _ROW_ID.match(k):
-            continue
-        for f in entries:
-            n = f["name"]
-            if n.startswith(k + "_") and n not in out and n not in off:
-                out[n] = b
+    for n, b in row_na(fields).items():
+        if n not in out and n not in off:
+            out[n] = b
     return out
 
 
-_ROW_NAME = re.compile(r"^(" + _ROW_ID.pattern[1:-1] + r")_")  # row_2_qty -> row_2
+def na_for(name: str, na: dict, rna: dict, readings: dict) -> str | None:
+    """The N/A box that answers this entry's blank: its row's box when that is clearly ticked,
+    otherwise its own. Same rule as naFor() in web/index.html."""
+    rb = rna.get(name)
+    rr = readings.get(rb) if rb else None
+    if rr is not None and not rr.needs_review and is_checked(rr.value):
+        return rb
+    return na.get(name)
 
 
 def row_key(f: dict) -> str | None:
@@ -253,7 +284,7 @@ def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_value
     maps = {m["field"]: m for m in mp["mappings"] if m.get("column") or m.get("columns")}
     rows = []
     fields = worksheet(form_id)["fields"]
-    na = na_links(fields)
+    na, rna = na_links(fields), row_na(fields)
     unused = unused_rows(fields, e.fields)
     for f in fields:
         r = e.fields.get(f["name"]) or X.FieldReading(None, 0.0, "not read")
@@ -265,7 +296,7 @@ def review_one(pdf, form_id, ex: E.Export, client=None, subject=None, mock_value
         m = maps.get(f["name"])
         col = None if m is None else (m.get("column") or " | ".join(m["columns"]))
         edc = edc_value(rec, m) if (m is not None and rec is not None) else None
-        nb = na.get(f["name"])
+        nb = na_for(f["name"], na, rna, e.fields)
         box = (e.fields.get(nb) or X.FieldReading(None, 0.0, "not read")) if nb else None
         if f["name"] in unused:
             # A table row left completely unused: its blanks are not missing entries (still compared below).

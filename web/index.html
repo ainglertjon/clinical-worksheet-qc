@@ -314,7 +314,7 @@ async function define(f){f.busy=true;ready();fmsg(f,'msg1','Defining the fields�
   try{const imgs=f.blank.slice(0,await limit());
     const r=await ask(`The images are the pages, in order, of a BLANK paper worksheet. List every place where a person writes, circles, ticks or initials an entry.
 Reply with only a JSON object: {"title": the form's printed title, "fields": [one object per entry, in reading order]}
-Each field: {"name": unique snake_case id, "label": the printed label, "type": one of ${TYPES.join('|')}, "options": [the printed option texts] (choice only), "page": page number, "required": true or false, "box": [x0, y0, x1, y1], "na": name of its N/A checkbox (only for an entry that has one)}
+Each field: {"name": unique snake_case id, "label": the printed label, "type": one of ${TYPES.join('|')}, "options": [the printed option texts] (choice only), "page": page number, "required": true or false, "box": [x0, y0, x1, y1], "na": name of its N/A checkbox (only for an entry that has one; only a box printed N/A is an N/A box, never a UTC or "unable to count" box)}. A table row's own N/A box (e.g. "N/A" under the isolate letter) is a checkbox named row_<n>_na; it covers the whole row
 Rules: a row of options where one is circled or ticked is ONE choice field. A single box to tick is a checkbox. An N/A box that belongs to an entry (ticked instead of filling it in) is its own checkbox named <entry>_na, and the entry gives "na": that name. In a table, make one field per cell, named like row_1_<column>. Include ID fields such as subject or specimen ID. Leave out printed headings, instructions and footers.
 "required": false only when a blank is acceptable: free-text comments or notes, "other (specify)" lines, entries that apply only under a condition. Everything else true.
 "box": where the entry is written or marked (not its label), in % of the page width and height.
@@ -331,8 +331,8 @@ Example: {"title":"Gram Stain Worksheet","fields":[{"name":"specimen_id","label"
     f.map={};fmsg(f,'msg1',`${f.fields.length} fields defined. Correct anything wrong; nothing else needs doing here.`);if(f===F())drawAll();else drawFormTabs();
     if(f.columns.length)match(f);nameSuggest();suggest(true)}catch(e){fmsg(f,'msg1',why(e),true)}finally{f.busy=false;ready()}}
 function drawFields(){const f=F(),tb=$('fields').tBodies[0];$('fields').hidden=$('fieldActs').hidden=!f.fields.length;
-  const nbox=f.fields.filter(x=>x.type==='checkbox').map(x=>x.name),auto=naLinks(f.fields.map(({na,...x})=>x));
-  const naCell=(x,i)=>x.type==='checkbox'?'<td></td>':`<td><select data-i="${i}" data-k="na" aria-label="N/A box for ${esc(x.label)}"><option value="">${auto[x.name]?esc('Auto: '+auto[x.name]):'None'}</option>${auto[x.name]?`<option value="-" ${x.na==='-'?'selected':''}>None</option>`:''}${nbox.map(n=>`<option ${x.na===n?'selected':''}>${esc(n)}</option>`).join('')}</select></td>`;
+  const nbox=f.fields.filter(naBox).map(x=>x.name),auto=naLinks(f.fields.map(({na,...x})=>x));
+  const naCell=(x,i)=>x.type==='checkbox'?'<td></td>':`<td><select data-i="${i}" data-k="na" aria-label="N/A box for ${esc(x.label)}"><option value="">${auto[x.name]?esc('Auto: '+auto[x.name]):'None'}</option>${auto[x.name]?`<option value="-" ${x.na==='-'?'selected':''}>None</option>`:''}${nbox.map(n=>`<option ${x.na===n?'selected':''}>${esc(n)}</option>`).join('')}${x.na&&x.na!=='-'&&!nbox.includes(x.na)?`<option value="${esc(x.na)}" selected>${esc(x.na)} (not printed N/A: ignored)</option>`:''}</select></td>`;
   tb.innerHTML=f.fields.map((x,i)=>`<tr><td><input type="radio" name="subj" aria-label="Subject ID field" data-i="${i}" ${f.subject===x.name?'checked':''}></td>
   <td><input type="checkbox" data-i="${i}" data-k="required" aria-label="Required: flag when left blank" ${x.required?'checked':''}></td>
   <td><input data-i="${i}" data-k="label" value="${esc(x.label)}" aria-label="Label"></td><td><input data-i="${i}" data-k="name" value="${esc(x.name)}" aria-label="Name"></td>
@@ -552,18 +552,30 @@ function same(a,b,x){const A=norm(a,x.type),B=norm(b,x.type);if(A.blank&&B.blank
   const strip=y=>y.replace(/[^a-z0-9+<>]/g,'');return strip(A.s)!==''&&strip(A.s)===strip(B.s)}
 const empty=v=>v===null||v===undefined||String(v).trim()==='';
 // entry name -> its N/A checkbox. The setup's "na" wins ("-" = no N/A box). Otherwise a checkbox named
-// <base>_na (or na_<base>) covers the entry named exactly <base>; when <base> is a table row (row_2, isolate_b)
-// it covers every entry of that row. Anything looser links the wrong entries (time_na is not collection_time's box).
-// Same rule as na_links() in src/cwqc/review.py.
+// <base>_na (or na_<base>) covers the entry named exactly <base>; a table row's N/A box (row_2_na, or
+// row_2_isolate_na for "Isolate B N/A") covers every entry of that row. Anything looser links the wrong entries
+// (time_na is not collection_time's box). Only a box printed as N/A is an N/A box: a UTC or "unable to count" box
+// named count_na is not one. Same rule as na_links() in src/cwqc/review.py.
 const ROW_ID=/^(?:row|isolate|iso|line|org|organism)_(?:[a-z]|\d+)$/;
-function naLinks(fields){const boxes=new Set(fields.filter(x=>x.type==='checkbox').map(x=>x.name)),out={},off=new Set();
+const NA_LABEL=/(^|[^a-z])n\s*\/?\s*a([^a-z]|$)|not applicable/i;
+const naBox=x=>x.type==='checkbox'&&(!String(x.label??'').trim()||NA_LABEL.test(x.label));
+const ROW_NA=new RegExp('^('+ROW_ID.source.slice(1,-1)+')_(?:(?:row|isolate|iso|line|org|organism)_)?na$');
+// table row -> its N/A box (row_2_na, row_2_isolate_na).
+function rowNaBoxes(fields){const out={},names=new Set(fields.map(x=>x.name));for(const x of [...fields].sort((a,b)=>a.name<b.name?-1:1)){if(!naBox(x)||names.has(x.name.slice(0,-3)))continue;const m=x.name.match(ROW_NA);if(m&&!(m[1] in out))out[m[1]]=x.name}return out}
+// entry name -> its row's N/A box, for every entry of a row that has one (entries set to "-" excepted).
+function rowNa(fields){const rows=rowNaBoxes(fields),out={};
+  for(const x of fields){if(x.type==='checkbox'||x.na==='-')continue;const m=x.name.match(ROW_NAME);if(m&&rows[m[1]])out[x.name]=rows[m[1]]}
+  return out}
+function naLinks(fields){const boxes=new Set(fields.filter(naBox).map(x=>x.name)),out={},off=new Set();
   const entries=fields.filter(x=>x.type!=='checkbox');
   for(const x of entries){if(x.na==='-')off.add(x.name);else if(x.na&&boxes.has(x.na))out[x.name]=x.na}
   const base=b=>{const m=b.match(/^(?:(.+?)_na|na_(.+))$/);return m&&(m[1]||m[2])};
   for(const b of boxes){const k=base(b);const x=k&&entries.find(x=>x.name===k);if(x&&!(x.name in out)&&!off.has(x.name))out[x.name]=b}
-  for(const b of [...boxes].sort()){const k=base(b);if(!k||!ROW_ID.test(k))continue;
-    for(const x of entries)if(x.name.startsWith(k+'_')&&!(x.name in out)&&!off.has(x.name))out[x.name]=b}
+  for(const [x,b] of Object.entries(rowNa(fields)))if(!(x in out)&&!off.has(x))out[x]=b;
   return out}
+// The N/A box that answers this entry's blank: its row's box when that is clearly ticked, otherwise its own.
+const TICK=v=>TRUE.has(String(v?.value??'').trim().toLowerCase());
+function naFor(name,na,rna,read){const rb=rna[name],rr=rb&&read[rb];return rr&&conf01(rr)>=.8&&TICK(rr)?rb:na[name]}
 const conf01=v=>typeof v?.confidence==='number'?v.confidence:0;
 // The table row an entry belongs to, from its name: row_2_*, isolate_b_*, iso_c_* (the names step 1 gives
 // table cells). Same rule as row_key() in src/cwqc/review.py.
@@ -607,7 +619,7 @@ function idStatus(sid,conf,rec,via,near){
   if(normId(sid)===normId(rec._id))return null;
   return oneOff(sid,rec._id)?['REVIEW',`ID read as “${sid}”; the export has ${rec._id}, one character apart (matched by ${via}): possibly a misread, check the page`]
     :['MISMATCH',`ID on the worksheet is “${sid}”, but it was matched to ${rec._id} by ${via}`]}
-function compare(q,f){const na=naLinks(f.fields),unused=unusedRows(f.fields,q.read);const r=q.read,sf=f.subject;let sid=sf?r[sf]?.value:null,rec=sid?f.records.get(normId(sid)):null;q.subjVia='worksheet';q.sid=sid;
+function compare(q,f){const na=naLinks(f.fields),rna=rowNa(f.fields),unused=unusedRows(f.fields,q.read);const r=q.read,sf=f.subject;let sid=sf?r[sf]?.value:null,rec=sid?f.records.get(normId(sid)):null;q.subjVia='worksheet';q.sid=sid;
   if(!rec){const fn=normId(q.file.name.replace(/\.[^.]+$/,''));let best='';for(const k of f.records.keys())if(fn.includes(k)&&k.length>best.length)best=k;if(best){rec=f.records.get(best);q.subjVia='file name'}}
   // an ID matching no record is never attached to a close one (it may be a different specimen); its ID row says so
   q.subj=rec?rec._id:(sid||q.file.name.replace(/\.[^.]+$/,''));
@@ -616,7 +628,8 @@ function compare(q,f){const na=naLinks(f.fields),unused=unusedRows(f.fields,q.re
     evidence:[id[1],sv.evidence].filter(Boolean).join('; '),page:Number.isInteger(sv.page)?sv.page:xs.page||1,box:box(sv.box)||xs.box}]:[];
   return idRow.concat(f.fields.filter(x=>x.name!==sf).map(x=>{const v=r[x.name]||{},conf=conf01(v),col=f.map[x.name];
     let e='';if(col&&rec)e=rec[col]??'';
-    const {status,value:w,note}=entryStatus(x,v,na[x.name]?(r[na[x.name]]||{}):null,col,rec,e,unused.has(x.name));
+    const nb=naFor(x.name,na,rna,r);
+    const {status,value:w,note}=entryStatus(x,v,nb?(r[nb]||{}):null,col,rec,e,unused.has(x.name));
     return{kind:'row',q,f,ws:q.file.name,type:f.name,subject:q.subj,field:x.name,label:x.label,x,rec,value:w??'',edc:e,column:col||'',status,conf,evidence:[note,v.evidence].filter(Boolean).join('; '),
       page:Number.isInteger(v.page)?v.page:x.page||1,box:box(v.box)||x.box}}))}
 const tally=rows=>{const c={match:0,mismatch:0,review:0,missing:0,cmp:0};for(const r of rows){if(r.status==='MATCH')c.match++;if(r.status==='MISMATCH')c.mismatch++;if(r.status==='REVIEW')c.review++;if(r.status==='MISSING')c.missing++;
