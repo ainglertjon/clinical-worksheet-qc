@@ -607,6 +607,13 @@ function idStatus(sid,conf,rec,via,near){
   if(normId(sid)===normId(rec._id))return null;
   return oneOff(sid,rec._id)?['REVIEW',`ID read as “${sid}”; the export has ${rec._id}, one character apart (matched by ${via}): possibly a misread, check the page`]
     :['MISMATCH',`ID on the worksheet is “${sid}”, but it was matched to ${rec._id} by ${via}`]}
+// Export column -> the entries matched to it, when there are two or more: a pick-one set such as eight genus
+// boxes and their species lines against one Genus and one Species column. Only the entries that carry a value
+// (a ticked box stands for its label) are compared; the set's other optional entries are blank, not mismatches.
+// Same rule as shared_columns() in src/cwqc/review.py.
+const TICKED=v=>TRUE.has(String(v?.value??'').trim().toLowerCase());
+function sharedColumns(f){const g={};for(const x of f.fields){const c=f.map[x.name];if(c&&x.name!==f.subject)(g[c]??=[]).push(x)}
+  for(const c of Object.keys(g))if(g[c].length<2)delete g[c];return g}
 function compare(q,f){const na=naLinks(f.fields),unused=unusedRows(f.fields,q.read);const r=q.read,sf=f.subject;let sid=sf?r[sf]?.value:null,rec=sid?f.records.get(normId(sid)):null;q.subjVia='worksheet';q.sid=sid;
   if(!rec){const fn=normId(q.file.name.replace(/\.[^.]+$/,''));let best='';for(const k of f.records.keys())if(fn.includes(k)&&k.length>best.length)best=k;if(best){rec=f.records.get(best);q.subjVia='file name'}}
   // an ID matching no record is never attached to a close one (it may be a different specimen); its ID row says so
@@ -614,9 +621,15 @@ function compare(q,f){const na=naLinks(f.fields),unused=unusedRows(f.fields,q.re
   const xs=sf&&f.fields.find(x=>x.name===sf),sv=sf?r[sf]||{}:null,near=!rec&&!empty(sid)?[...f.records.keys()].filter(k=>oneOff(sid,k)):[],id=xs?idStatus(sid,conf01(sv),rec,q.subjVia,near.length===1?f.records.get(near[0])._id:null):null;
   const idRow=id?[{kind:'row',q,f,ws:q.file.name,type:f.name,subject:q.subj,field:sf,label:xs.label,x:xs,rec,value:sid??'',edc:rec?._id??'',column:'',status:id[0],conf:conf01(sv),
     evidence:[id[1],sv.evidence].filter(Boolean).join('; '),page:Number.isInteger(sv.page)?sv.page:xs.page||1,box:box(sv.box)||xs.box}]:[];
-  return idRow.concat(f.fields.filter(x=>x.name!==sf).map(x=>{const v=r[x.name]||{},conf=conf01(v),col=f.map[x.name];
+  const grp=sharedColumns(f);
+  return idRow.concat(f.fields.filter(x=>x.name!==sf).map(x=>{let v=r[x.name]||{},xx=x;const conf=conf01(v),col=f.map[x.name];
     let e='';if(col&&rec)e=rec[col]??'';
-    const {status,value:w,note}=entryStatus(x,v,na[x.name]?(r[na[x.name]]||{}):null,col,rec,e,unused.has(x.name));
+    const g=col&&grp[col],carry=y=>y.type==='checkbox'?TICKED(r[y.name]):!empty(r[y.name]?.value);
+    if(g&&!carry(x)&&conf>=.8&&(x.type==='checkbox'||!x.required)&&(g.some(carry)||g[0]!==x))
+      return{kind:'row',q,f,ws:q.file.name,type:f.name,subject:q.subj,field:x.name,label:x.label,x,rec,value:v.value??'',edc:e,column:col,status:'BLANK',conf,
+        evidence:['another entry shares this export column',v.evidence].filter(Boolean).join('; '),page:Number.isInteger(v.page)?v.page:x.page||1,box:box(v.box)||x.box};
+    if(g&&x.type==='checkbox'){v={...v,value:carry(x)?x.label:''};xx={...x,type:'choice'}}   // a ticked box in a pick-one set stands for its label; none ticked is a blank
+    const {status,value:w,note}=entryStatus(xx,v,na[x.name]?(r[na[x.name]]||{}):null,col,rec,e,unused.has(x.name));
     return{kind:'row',q,f,ws:q.file.name,type:f.name,subject:q.subj,field:x.name,label:x.label,x,rec,value:w??'',edc:e,column:col||'',status,conf,evidence:[note,v.evidence].filter(Boolean).join('; '),
       page:Number.isInteger(v.page)?v.page:x.page||1,box:box(v.box)||x.box}}))}
 const tally=rows=>{const c={match:0,mismatch:0,review:0,missing:0,cmp:0};for(const r of rows){if(r.status==='MATCH')c.match++;if(r.status==='MISMATCH')c.mismatch++;if(r.status==='REVIEW')c.review++;if(r.status==='MISSING')c.missing++;

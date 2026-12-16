@@ -283,3 +283,68 @@ S.checks=[{name:'id',rel:'same',a:{f:'w1',field:'specimen_id'},b:{f:'w2',field:'
           {name:'wf',rel:'same',a:{f:'w1',field:'wf'},b:{f:'w2',field:'wf'}}];
 crossCheck();console.log(JSON.stringify(S.cross.map(x=>x.status)))""")
     assert got == ["REVIEW", "FAIL"]   # the workflow mismatch still fails
+
+
+# ---------- export columns shared by several entries (a pick-one set)
+GENUS = ["Klebsiella", "Escherichia", "Enterobacter"]
+GROUP_FIELDS = [F("specimen_id")] + [F(f"genus_{g.lower()}", "checkbox", label=g) for g in GENUS] + [
+    F(f"species_{g.lower()}", required=False) for g in GENUS] + [F("genus_other", required=False)]
+GROUP_COLS = {**{f"genus_{g.lower()}": "Genus" for g in GENUS}, "genus_other": "Genus",
+              **{f"species_{g.lower()}": "Species" for g in GENUS}}
+
+
+def group_read(ticked=None, species=None):
+    read = {"specimen_id": R("DEMO-0001")}
+    for g in GENUS:
+        read[f"genus_{g.lower()}"] = R("checked" if g == ticked else "unchecked")
+        read[f"species_{g.lower()}"] = R(species if g == ticked else None)
+    read["genus_other"] = R(None)
+    return read
+
+
+GROUP_CASES = [  # (ticked, species written, export) -> statuses that must hold
+    ("Klebsiella", "pneumoniae", {"Genus": "Klebsiella", "Species": "pneumoniae"},
+     {"genus_klebsiella": "MATCH", "species_klebsiella": "MATCH", "genus_escherichia": "BLANK",
+      "species_escherichia": "BLANK", "genus_other": "BLANK"}),
+    ("Klebsiella", "pneumoniae", {"Genus": "Escherichia", "Species": "coli"},
+     {"genus_klebsiella": "MISMATCH", "species_klebsiella": "MISMATCH", "genus_escherichia": "BLANK"}),
+    (None, None, {"Genus": "Klebsiella", "Species": "pneumoniae"},       # nothing ticked: one finding per column
+     {"genus_klebsiella": "MISMATCH", "genus_escherichia": "BLANK", "species_klebsiella": "MISMATCH",
+      "species_escherichia": "BLANK"}),
+]
+
+
+@pytest.mark.parametrize("ticked,species,rec,want", GROUP_CASES)
+def test_a_pick_one_set_compares_only_what_is_filled(ticked, species, rec, want):
+    st = statuses(GROUP_FIELDS, group_read(ticked, species), GROUP_COLS, rec)
+    assert {k: st[k][0] for k in want} == want
+
+
+def test_a_pick_one_set_is_scored_once():
+    form = {"fields": GROUP_FIELDS, "subject": "specimen_id", "map": GROUP_COLS,
+            "records": {"demo0001": {"_id": "DEMO-0001", "Genus": "Klebsiella", "Species": "pneumoniae"}}}
+    t = run_js(f"""const f={json.dumps(form)};f.records=new Map(Object.entries(f.records));
+console.log(JSON.stringify(tally(compare({{read:{json.dumps(group_read("Klebsiella", "pneumoniae"))},file:{{name:'x.pdf'}}}},f))))""")
+    assert (t["match"], t["mismatch"], t["cmp"]) == (2, 0, 2)
+
+
+@pytest.mark.parametrize("ticked,species,rec,want", GROUP_CASES)
+def test_python_reviewer_agrees_on_pick_one_sets(tmp_path, monkeypatch, ticked, species, rec, want):
+    import sys
+    sys.path.insert(0, str(ROOT / "src"))
+    from cwqc import export as E, mapping as M, review as RV, schema as S
+    monkeypatch.setattr(S, "LIBRARY", tmp_path)
+    monkeypatch.setattr(M, "MAPS", tmp_path / "maps")
+    S.load_schema.cache_clear()
+    S.save_form("GRP", {"title": "t", "pages": 1, "fields": GROUP_FIELDS})
+    x = tmp_path / "e.csv"
+    x.write_text(f"Subject,Genus,Species\nDEMO-0001,{rec['Genus']},{rec['Species']}\n")
+    ex = E.load(x)
+    M.save("GRP", ex.forms()[0], [{"field": k, "column": c} for k, c in GROUP_COLS.items()], "Subject")
+    rows = RV.review_one(None, "GRP", ex, subject="DEMO-0001",
+                         mock_values={k: v["value"] for k, v in group_read(ticked, species).items()})
+    st = {r.field: r.status for r in rows}
+    assert {k: st[k] for k in want} == want
+    if ticked:
+        assert RV.score(rows)["compared"] == 2
+    S.load_schema.cache_clear()
