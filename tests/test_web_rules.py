@@ -412,6 +412,28 @@ crossCheck();console.log(JSON.stringify(S.cross.map(x=>x.status)))""")
     assert got == ["REVIEW", "FAIL"]   # the workflow mismatch still fails
 
 
+# ---------- replies that stop early, and several forms under one type
+def _fn(name: str) -> str:
+    """One single-line function of the page, by name."""
+    line = next(l for l in PAGE.splitlines() if l.startswith(f"function {name}("))
+    return line
+
+
+def test_a_cut_off_reply_says_so_instead_of_unreadable():
+    got = run_js(_fn("replyCheck") + """
+const r=[];for(const j of [{stop_reason:'max_tokens'},{stop_reason:'refusal'},{stop_reason:'end_turn'},{}])
+  {try{replyCheck(j);r.push('ok')}catch(e){r.push(e.code)}}
+console.log(JSON.stringify(r))""")
+    assert got == ["truncated", "refused", "ok", "ok"]
+    assert "truncated:'Claude’s answer was cut off" in PAGE and "replyCheck(j);return parseJSON(" in PAGE
+
+
+def test_many_blank_pages_suggest_one_type_per_form():
+    got = run_js(_fn("pagesNote") + "console.log(JSON.stringify([pagesNote(2),pagesNote(4),pagesNote(7)]))")
+    assert got[0] == got[1] == "" and "7 pages" in got[2] and "its own worksheet type" in got[2]
+    assert PAGE.count("+pagesNote(f.blank.length)") == 2
+
+
 # ---------- why "Review worksheets" is not available
 def test_review_button_says_why_it_is_off():
     got = run_js("""const types={w1:{fields:[{name:'a'}]},w2:{fields:[]}},lk=u=>types[u];
