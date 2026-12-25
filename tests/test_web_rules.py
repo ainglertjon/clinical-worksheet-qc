@@ -609,3 +609,77 @@ def test_workbook_lists_set_entries(tmp_path, monkeypatch):
     assert {"SHARED", "MATCH"} <= {r.status for r in rows}
     RV.write_workbook(rows, tmp_path / "out.xlsx")      # every status has a sort place and a colour
     assert (tmp_path / "out.xlsx").exists()
+
+
+# ---------- calls to Claude: streamed, and tried again when the connection drops or the API is busy
+CALL = PAGE[PAGE.index("// ---------- one call to Claude"):PAGE.index("// ---------- end of one call")]
+SSE = """
+const ev=o=>'event: '+o.type+'\\ndata: '+JSON.stringify(o)+'\\n\\n';
+const delta=t=>ev({type:'content_block_delta',index:1,delta:{type:'text_delta',text:t}});
+const END=ev({type:'message_delta',delta:{stop_reason:'end_turn'}})+ev({type:'message_stop'});
+// a reply whose bytes arrive in small pieces, splitting events and multi-byte characters
+const reply=(text,n=7)=>new Response(new ReadableStream({start(c){const u=new TextEncoder().encode(text);for(let i=0;i<u.length;i+=n)c.enqueue(u.slice(i,i+n));c.close()}}));
+const err=(status,type,h={})=>new Response(JSON.stringify({error:{type,message:type}}),{status,headers:h});
+let calls=0;const serve=list=>{calls=0;globalThis.fetch=async(u,o)=>{if(o?.signal?.aborted)throw{name:'AbortError'};const x=list[Math.min(calls++,list.length-1)]();if(x instanceof Error)throw x;return x}};
+const go=async(list,opts={})=>{serve(list);try{const j=await send('u',opts,null,[0,0,0]);return[j.content[0].text,j.stop_reason,calls]}catch(e){return[e.code||e.name,e.message||'',calls]}};
+"""
+
+
+def run_call(body: str):
+    return run_js(CALL + SSE + "(async()=>{" + body + "})()")
+
+
+def test_a_streamed_reply_is_put_together():
+    got = run_call("console.log(JSON.stringify(await go([()=>reply(ev({type:'ping'})+delta('≤0.')+delta('25 é')+END)])))")
+    assert got == ["≤0.25 é", "end_turn", 1]
+
+
+def test_dropped_or_busy_calls_are_tried_again():
+    got = run_call("""const ok=()=>reply(delta('ok')+END);
+console.log(JSON.stringify([
+  await go([()=>new TypeError('Failed to fetch'),ok]),
+  await go([()=>err(529,'overloaded_error'),()=>err(502,'x'),ok]),
+  await go([()=>reply(delta('half')),ok]),                                                  // ends before message_stop
+  await go([()=>reply(delta('half')+ev({type:'error',error:{type:'overloaded_error'}})),ok]),
+  await go([()=>err(529,'overloaded_error')]),
+  await go([()=>new TypeError('Failed to fetch')])]))""")
+    assert got[:4] == [["ok", "end_turn", 2], ["ok", "end_turn", 3], ["ok", "end_turn", 2], ["ok", "end_turn", 2]]
+    assert [got[4][0], got[4][2]] == ["overloaded", 4] and [got[5][0], got[5][2]] == ["dropped", 4]  # gives up
+
+
+def test_refused_requests_and_stop_are_not_tried_again():
+    got = run_call("""const c=new AbortController(),c2=new AbortController();c.abort();
+const first=await go([()=>err(400,'invalid_request_error')]),key=await go([()=>err(401,'authentication_error')]),stopped=await go([()=>err(529,'overloaded_error')],{signal:c.signal});
+serve([()=>err(529,'overloaded_error')]);setTimeout(()=>c2.abort(),20);let waiting;try{await send('u',{signal:c2.signal},null,[30])}catch(e){waiting=[e.name,calls]}
+console.log(JSON.stringify([first,key,stopped,waiting]))""")
+    assert got[0] == ["api", "invalid_request_error", 1] and got[1][2] == 1
+    assert got[2] == ["AbortError", "", 0]
+    assert got[3] == ["AbortError", 1]      # Stop ends the wait before the next try
+
+
+def test_a_silent_connection_is_dropped_and_tried_again():
+    """A stream that stays open but sends nothing more must not leave the page on "reading" for good."""
+    got = run_call("""const ok=()=>reply(delta('ok')+END),states=[];
+let n=0;globalThis.fetch=async(u,o)=>{n++;if(n>1)return ok();
+  return new Response(new ReadableStream({start(c){c.enqueue(new TextEncoder().encode(delta('half')));o.signal.addEventListener('abort',()=>c.error(new DOMException('x','AbortError')))}}))};
+const j=await send('u',{},w=>states.push(w),[0],.05);
+// slow but alive: pieces 50 ms apart take longer in all than the 200 ms limit, which restarts with every piece
+n=0;globalThis.fetch=async()=>{n++;const ps=[...'abcde'].map(delta).concat(END);return new Response(new ReadableStream({async pull(c){await new Promise(r=>setTimeout(r,50));const x=ps.shift();x?c.enqueue(new TextEncoder().encode(x)):c.close()}},{highWaterMark:0}))};
+const slow=await send('u',{},null,[0],.2);
+console.log(JSON.stringify([j.content[0].text,states,slow.content[0].text,n]))""")
+    assert got == ["ok", [True, False], "abcde", 1]
+
+
+def test_retry_after_is_honoured():
+    got = run_call("""const list=[()=>err(429,'rate_limit_error',{'retry-after':'0.02'}),()=>reply(delta('ok')+END)];serve(list);
+const t=Date.now(),j=await send('u',{},null,[30]);console.log(JSON.stringify([j.content[0].text,Date.now()-t<5000]))""")
+    assert got == ["ok", True]
+
+
+def test_a_reply_without_fields_is_not_a_blank_worksheet():
+    assert "q.read=r?.fields||{}" not in PAGE and "throw{code:'invalid_json'};q.read=r.fields;" in PAGE
+
+
+def test_a_long_form_has_room_to_answer():
+    # A form with 150+ entries needs more than the 16000 tokens a reply used to be allowed; long replies must stream.
+    assert "const MAX_TOKENS=64000" in PAGE and "max_tokens:MAX_TOKENS,stream:true" in PAGE
