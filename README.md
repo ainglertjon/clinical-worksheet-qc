@@ -10,7 +10,9 @@ This project automates the tedious part and keeps a person in charge of the judg
 2. **Code judges.** Values are normalized and compared with the EDC export, then run through a registry of plain-Python QC rules. The model never decides whether something passes.
 3. **People review only what needs it.** Any field under the confidence threshold goes to a reviewer, with the model's description of what it saw. Everything else is reported in one Excel workbook per specimen.
 
-![Synthetic gram stain worksheet with a struck-through date and a crossed-out circle](docs/img/demo-0004-gram-stain.png)
+![Scanned susceptibility worksheet filled in by hand: MIC results on two drug panels in triplicate, with a value written over another, a 1 that looks like a 7, and a status tick between two boxes](docs/img/isolate-1004-handwritten.jpg)
+
+*Isolate 1004 from the [susceptibility demo](#second-module-susceptibility-worksheets-and-plate-images), filled in by hand. In the recorded Claude run, the marks a careful reader would question all went to a person: ertapenem written over another value (left), imipenem's "1" that reads as "7" (left), ceftazidime's "≤" without its line (middle), and the status tick that sits between two boxes (right).*
 
 *All data in this repository is synthetic. The forms are generic and invented for this demo; no real study documents, patient data or EDC records are included.*
 
