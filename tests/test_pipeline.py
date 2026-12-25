@@ -214,3 +214,22 @@ def test_eval_scores_and_calibration():
     assert cal["wrong_fields"] == 2 and cal["caught_errors_pct"] == 50.0
     assert cal["ambiguous_fields"] == 2 and cal["flagged_ambiguous_pct"] == 100.0
     assert res["accuracy"]["overall"]["total"] == 7 * 31 - 2
+
+
+def test_one_failed_specimen_does_not_stop_the_others(tmp_path, monkeypatch, capsys):
+    from cwqc import cli
+
+    real = X.mock_extract
+
+    def flaky(gt, sid, ws):
+        if sid == "DEMO-0002":
+            raise ValueError("Response contained no worksheet tool call")
+        return real(gt, sid, ws)
+
+    monkeypatch.setattr(X, "mock_extract", flaky)
+    (tmp_path / "DEMO-0002_QC.xlsx").write_text("earlier run")
+    with pytest.raises(SystemExit, match="1 of 7 specimens FAILED: DEMO-0002"):
+        cli.main(["--mock", "--out", str(tmp_path)])
+    assert "DEMO-0002: FAILED, no report written" in capsys.readouterr().err
+    assert (tmp_path / "DEMO-0007_QC.xlsx").exists() and not (tmp_path / "DEMO-0002_QC.xlsx").exists()
+    assert (tmp_path / "DEMO-0002_QC_previous.xlsx").read_text() == "earlier run"

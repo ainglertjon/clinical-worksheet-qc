@@ -200,7 +200,12 @@ def propose(blank_pdf, client=None) -> tuple[dict, list[str]]:
         client = anthropic.Anthropic()
     pngs = page_pngs(blank_pdf)
     printed, source = printed_text(blank_pdf)
-    msg = client.messages.create(**build_request(pngs, printed, source))
+    # streamed: the SDK refuses a request this long otherwise
+    with client.messages.stream(**build_request(pngs, printed, source)) as stream:
+        msg = stream.get_final_message()
+    if _get(msg, "stop_reason") == "max_tokens":  # a cut-off list looks complete but is missing fields
+        raise ValueError("The field list was too long for one reply and was cut off. If the PDF holds several "
+                         "different forms, run each form on its own.")
     for block in _get(msg, "content", []):
         if _get(block, "type") == "tool_use" and _get(block, "name") == TOOL:
             return clean(_get(block, "input"), len(pngs))
