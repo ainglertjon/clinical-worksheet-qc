@@ -453,7 +453,7 @@ def score(rows):
     }
 
 
-def write_workbook(rows, out, cross=None):
+def write_workbook(rows, out, cross=None, unread=()):
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
 
@@ -475,6 +475,8 @@ def write_workbook(rows, out, cross=None):
     s.append([])
     s.append(["TOTAL", "", total["fields_read"], total["compared"], total["match"], total["mismatch"], total["review"],
               total["missing"], total["score"]])
+    for form, pdf, reason in unread:
+        s.append([Path(pdf).name, form, f"NOT READ: {reason}"])
     for c in s[1]:
         c.font = Font(bold=True)
     d = wb.create_sheet("Review")
@@ -551,18 +553,29 @@ def main(argv=None):
             print("saved", M.save(a.form, sheet, maps, ex.subject_column.get(sheet)))
     else:
         ex = E.load(a.export, a.subject_column)
-        rows = []
+        rows, unread = [], []
         for spec in a.worksheets:
             form_id, pdf = spec.split("=", 1)
             print(f"reviewing {pdf} as {form_id} ...", flush=True)
-            rows += review_one(pdf, form_id, ex)
+            try:
+                rows += review_one(pdf, form_id, ex)
+            except Exception as e:  # one unreadable worksheet must not lose the ones already read
+                unread.append((form_id, pdf, f"{type(e).__name__}: {e}"))
+                print(f"  NOT READ: {unread[-1][2]}", file=sys.stderr)
+        if not rows:
+            print("No worksheet could be read; no workbook written.", file=sys.stderr)
+            return 1
         cross = C.evaluate(C.load(a.checks), rows) if a.checks else []
-        total = write_workbook(rows, a.out, cross)
+        total = write_workbook(rows, a.out, cross, unread)
         failed = sum(c.status == "FAIL" for c in cross)
         to_review = sum(c.status == "REVIEW" for c in cross)
         print(f"\nScore {total['score']}%: {total['match']} of {total['compared']} compared fields match; "
               f"{total['mismatch']} mismatches, {total['review']} need review, {total['missing']} missing entries"
               + (f", {failed} of {len(cross)} cross-checks failed" + (f", {to_review} to review" if to_review else "") if cross else "") + f". -> {a.out}")
+        if unread:
+            print(f"{len(unread)} of {len(a.worksheets)} worksheets NOT READ (listed on the Summary sheet): "
+                  + ", ".join(Path(pdf).name for _, pdf, _ in unread), file=sys.stderr)
+            return 1
 
 
 if __name__ == "__main__":

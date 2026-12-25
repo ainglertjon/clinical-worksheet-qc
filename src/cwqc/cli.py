@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from . import extract as X
@@ -68,11 +69,19 @@ def main(argv=None):
         dirs = [d for d in dirs if d.name == args.specimen]
         if not dirs:
             raise SystemExit(f"specimen {args.specimen} not found in {args.data}")
-    results = [process(d, edc, args.out, mock=args.mock) for d in dirs]
+    results, failed = [], []
+    for d in dirs:
+        try:
+            results.append(process(d, edc, args.out, mock=args.mock))
+        except Exception as e:  # one failed specimen must not stop the others
+            failed.append(d.name)
+            print(f"{d.name}: FAILED, no report written: {type(e).__name__}: {e}", file=sys.stderr)
     print(f"{'specimen':<12}{'discrep.':>10}{'review':>8}  qc flags")
     for r in results:
         print(f"{r['specimen']:<12}{r['discrepancies']:>10}{r['review']:>8}  {', '.join(r['qc_flags']) or '-'}")
     print(f"\nReports written to {args.out}")
+    if failed:
+        raise SystemExit(f"{len(failed)} of {len(dirs)} specimens FAILED: {', '.join(failed)}")
     return results
 
 

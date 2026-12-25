@@ -1,4 +1,5 @@
 """Offline tests for the generic reviewer (no API key). A fake client stands in for Claude."""
+import contextlib
 import csv
 import shutil
 import sys
@@ -29,8 +30,15 @@ class Fake:
     def __init__(self, tool, payload):
         self.tool, self.payload, self.messages = tool, payload, self
 
+    stop_reason = "tool_use"
+
     def create(self, **kw):
-        return N(content=[N(type="tool_use", name=self.tool, input=self.payload)], usage=None)
+        return N(content=[N(type="tool_use", name=self.tool, input=self.payload)], usage=None,
+                 stop_reason=self.stop_reason)
+
+    @contextlib.contextmanager
+    def stream(self, **kw):
+        yield N(get_final_message=lambda: self.create(**kw))
 
 
 PROPOSAL = {"title": "Demo Worksheet", "fields": [
@@ -327,3 +335,55 @@ def test_cross_checks_group_one_subject_and_review_close_ids(tmp_path):
     rows[0] = row("DEMO-0001", "GS", "DEMO-0011")
     assert [c.status for c in C.evaluate(check, rows)] == ["FAIL"]
     R.write_workbook(rows, tmp_path / "r.xlsx", res)              # the workbook takes the new status
+
+
+# ---------- one failure must not lose the rest
+def test_a_field_list_request_is_one_the_sdk_accepts():
+    """The SDK refuses a long request that is not streamed, before sending it. Checked with the real client."""
+    import anthropic
+
+    client = anthropic.Anthropic(api_key="sk-ant-test", base_url="http://127.0.0.1:9", max_retries=0)  # nothing listens
+    with pytest.raises(anthropic.APIError):   # got as far as sending it; the refusal is a ValueError
+        T.propose(PDF, client=client)
+
+
+def test_a_cut_off_field_list_is_refused():
+    fake = Fake(T.TOOL, PROPOSAL)
+    fake.stop_reason = "max_tokens"
+    with pytest.raises(ValueError, match="cut off"):
+        T.propose(PDF, client=fake)
+
+
+def run_review(tmp_path, monkeypatch, bad):
+    """`review run` on three worksheets, those named in `bad` failing."""
+    def fake(pdf, form_id, ex):
+        if pdf in bad:
+            raise ValueError("Response contained no worksheet tool call")
+        return [R.Row(sample=pdf, form=form_id, field="wbc", label="WBC", worksheet="2+", edc="2+", column="WBC",
+                      confidence=0.95, status="MATCH", evidence="")]
+
+    monkeypatch.setattr(R, "review_one", fake)
+    monkeypatch.setattr(R.E, "load", lambda *a: None)
+    out = tmp_path / "review.xlsx"
+    return R.main(["run", "export.csv", "G=a.pdf", "G=b.pdf", "G=c.pdf", "--out", str(out)]), out
+
+
+def test_one_unreadable_worksheet_keeps_the_others(tmp_path, monkeypatch, capsys):
+    from openpyxl import load_workbook
+
+    code, out = run_review(tmp_path, monkeypatch, {"b.pdf"})
+    wb = load_workbook(out)
+    assert code == 1 and "1 of 3 worksheets NOT READ" in capsys.readouterr().err
+    assert [r[0].value for r in wb["Review"].iter_rows(min_row=2)] == ["a.pdf", "c.pdf"]
+    notes = [r for r in wb["Summary"].iter_rows(values_only=True) if r[0] == "b.pdf"]
+    assert len(notes) == 1 and "NOT READ" in notes[0][2]     # visible in the workbook, not only on screen
+
+
+def test_no_workbook_when_nothing_could_be_read(tmp_path, monkeypatch):
+    code, out = run_review(tmp_path, monkeypatch, {"a.pdf", "b.pdf", "c.pdf"})
+    assert code == 1 and not out.exists()
+
+
+def test_all_read_exits_clean(tmp_path, monkeypatch):
+    code, out = run_review(tmp_path, monkeypatch, set())
+    assert not code and out.exists()
