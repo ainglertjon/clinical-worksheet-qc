@@ -227,7 +227,9 @@ def test_one_failed_specimen_does_not_stop_the_others(tmp_path, monkeypatch, cap
         return real(gt, sid, ws)
 
     monkeypatch.setattr(X, "mock_extract", flaky)
+    (tmp_path / "DEMO-0002_QC.xlsx").write_text("earlier run")
     with pytest.raises(SystemExit, match="1 of 7 specimens FAILED: DEMO-0002"):
         cli.main(["--mock", "--out", str(tmp_path)])
     assert "DEMO-0002: FAILED, no report written" in capsys.readouterr().err
     assert (tmp_path / "DEMO-0007_QC.xlsx").exists() and not (tmp_path / "DEMO-0002_QC.xlsx").exists()
+    assert (tmp_path / "DEMO-0002_QC_previous.xlsx").read_text() == "earlier run"

@@ -364,6 +364,10 @@ def run_review(tmp_path, monkeypatch, bad):
 
     monkeypatch.setattr(R, "review_one", fake)
     monkeypatch.setattr(R.E, "load", lambda *a: None)
+    monkeypatch.setattr(R.M, "load", lambda form: {} if form == "G" else None)
+    monkeypatch.chdir(tmp_path)
+    for name in ("a.pdf", "b.pdf", "c.pdf"):
+        (tmp_path / name).touch()
     out = tmp_path / "review.xlsx"
     return R.main(["run", "export.csv", "G=a.pdf", "G=b.pdf", "G=c.pdf", "--out", str(out)]), out
 
@@ -380,8 +384,20 @@ def test_one_unreadable_worksheet_keeps_the_others(tmp_path, monkeypatch, capsys
 
 
 def test_no_workbook_when_nothing_could_be_read(tmp_path, monkeypatch):
+    (tmp_path / "review.xlsx").write_text("earlier run")
     code, out = run_review(tmp_path, monkeypatch, {"a.pdf", "b.pdf", "c.pdf"})
-    assert code == 1 and not out.exists()
+    assert code == 1 and not out.exists()     # the earlier workbook can't be taken for this run's, and is kept
+    assert (tmp_path / "review_previous.xlsx").read_text() == "earlier run"
+
+
+@pytest.mark.parametrize("bad", ["NOMAP=b.pdf", "typo.pdf", "G=missing.pdf"])
+def test_setup_mistakes_are_found_before_anything_is_read(tmp_path, monkeypatch, bad):
+    run_review(tmp_path, monkeypatch, set())
+    read = []
+    monkeypatch.setattr(R, "review_one", lambda *a: read.append(a) or [])
+    with pytest.raises(SystemExit):
+        R.main(["run", "export.csv", "G=a.pdf", bad])
+    assert read == []
 
 
 def test_all_read_exits_clean(tmp_path, monkeypatch):

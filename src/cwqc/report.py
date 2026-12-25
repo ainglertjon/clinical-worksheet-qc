@@ -42,6 +42,19 @@ def _sheet(wb, title, header, rows, status_col=None, widths=None):
     return ws
 
 
+def set_aside(path) -> str:
+    """Rename a workbook left by an earlier run, so it can't be taken for this run's. Returns what was done."""
+    path = Path(path)
+    if not path.exists():
+        return ""
+    old = path.with_name(f"{path.stem}_previous{path.suffix}")
+    try:
+        path.replace(old)
+    except OSError as e:  # open in Excel on Windows
+        return f" WARNING: {path.name} is from an EARLIER run and could not be renamed ({e})."
+    return f" The one from an earlier run is now {old.name}."
+
+
 def write_report(
     specimen_id: str,
     extractions: list[Extraction],
