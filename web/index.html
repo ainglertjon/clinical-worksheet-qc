@@ -215,7 +215,7 @@ const MODEL='claude-sonnet-5-5',QUICK='claude-haiku-5-5';
 let sample=null,downloads=null,ctl=null,mode=null,apiKey='';
 if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const say=(id,t,err)=>{const m=$(id);m.textContent=t;m.classList.toggle('err',!!err)};
-const ERR={not_granted:'Claude was not allowed for this page.',rate_limited:'Too many requests just now; wait a minute and try again.',refused:'Claude declined to read this file.',invalid_json:'Claude’s answer could not be read; try again.',truncated:'Claude’s answer was cut off: too long for one reply. If this worksheet type holds several different forms, give each form its own type; otherwise try again with fewer pages.',session_expired:'Sign in to Claude again.',image_rejected:'One of the pages could not be sent; try a smaller or different file.',sampling_disabled:'Claude is not available on this account.',no_claude:'Connect to Claude first (top of the page).'};
+const ERR={not_granted:'Claude was not allowed for this page.',rate_limited:'Too many requests just now; wait a minute and try again.',overloaded:'Claude is overloaded and several tries failed; wait a few minutes and review again.',dropped:'The connection to Claude kept dropping; check the network and review again.',refused:'Claude declined to read this file.',invalid_json:'Claude’s answer could not be read; try again.',truncated:'Claude’s answer was cut off: too long for one reply. If this worksheet type holds several different forms, give each form its own type; otherwise try again with fewer pages.',session_expired:'Sign in to Claude again.',image_rejected:'One of the pages could not be sent; try a smaller or different file.',sampling_disabled:'Claude is not available on this account.',no_claude:'Connect to Claude first (top of the page).'};
 const why=e=>ERR[e?.code]||(e?.message?String(e.message):'Something went wrong; try again.');
 const normId=s=>String(s??'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const snake=s=>String(s||'field').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'field';
@@ -232,16 +232,41 @@ function replyCheck(j){if(j?.stop_reason==='max_tokens')throw{code:'truncated'};
 // Many pages under one worksheet type are usually several forms: each needs its own type.
 function pagesNote(n){return n>4?` ${n} pages: if these are different forms, give each form its own worksheet type (Add a worksheet type).`:''}
 const b64=async blob=>{const u=new Uint8Array(await blob.arrayBuffer());let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)};
-async function ask(prompt,{images=[],quick=false,signal}={}){
+// ---------- one call to Claude
+// Streamed, so a long answer is not one silent request that a browser or proxy drops, and so max_tokens can be
+// high enough for a form with hundreds of entries (the model's thinking counts towards it too).
+const MAX_TOKENS=64000,RETRY_WAITS=[2,8,20];   // seconds before the 2nd, 3rd and 4th try
+const DROPPED='The connection to Claude dropped before the answer was complete.';
+const BUSY=new Set(['overloaded_error','api_error','rate_limit_error','timeout_error']);
+const failed=(type,status,message,after)=>({code:type==='rate_limit_error'||status===429?'rate_limited':type==='overloaded_error'||status===529?'overloaded':'api',message,after,
+  retry:BUSY.has(type)||[408,429,500,502,503,504,529].includes(status)});
+// The streamed reply as {content, stop_reason}. A stream that ends before message_stop was cut off on the way.
+async function readStream(r){const rd=r.body.getReader(),dec=new TextDecoder();let buf='',text='',stop=null,done=false;
+  for(;;){const c=await rd.read();buf+=dec.decode(c.value||new Uint8Array(),{stream:!c.done});const parts=buf.split(/\r?\n\r?\n/);buf=parts.pop();
+    for(const part of parts){const d=part.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5)).join('\n');if(!d.trim())continue;const e=JSON.parse(d);
+      if(e.type==='error')throw failed(e.error?.type,0,e.error?.message||DROPPED);
+      if(e.type==='content_block_delta'&&e.delta?.type==='text_delta')text+=e.delta.text;
+      if(e.type==='message_delta')stop=e.delta?.stop_reason??stop;if(e.type==='message_stop')done=true}
+    if(c.done)break}
+  if(!done)throw{code:'dropped',message:DROPPED,retry:true};return{content:[{type:'text',text}],stop_reason:stop}}
+const pause=(s,signal)=>new Promise((ok,no)=>{const off=()=>{clearTimeout(t);no({name:'AbortError'})};if(signal?.aborted)return no({name:'AbortError'});
+  const t=setTimeout(()=>{signal?.removeEventListener('abort',off);ok()},s*1000);signal?.addEventListener('abort',off,{once:true})});
+// Sends one request. A dropped connection or a busy API is tried again; a refused request (bad key, bad image) is not.
+async function send(url,opts,onRetry,waits=RETRY_WAITS){for(let n=0;;n++){let err;
+  try{const r=await fetch(url,opts);if(r.ok)return await readStream(r);
+    const j=await r.json().catch(()=>({}));err=failed(j?.error?.type,r.status,j?.error?.message||`Claude API error ${r.status}`,parseFloat(r.headers.get('retry-after')))}
+  catch(e){if(opts.signal?.aborted||e?.name==='AbortError')throw{name:'AbortError'};err=e?.code?e:{code:'dropped',message:DROPPED,retry:true}}
+  if(!err.retry||n>=waits.length)throw err;
+  onRetry?.();await pause(err.after>0?Math.min(err.after,60):waits[n],opts.signal)}}
+// ---------- end of one call
+async function ask(prompt,{images=[],quick=false,signal,onRetry}={}){
   if(mode==='artifact')return sample.json(prompt,{images:images.length?images:undefined,modelTier:quick?'quick':undefined,signal});
   if(!mode)throw{code:'no_claude'};
   const content=[];for(const im of images)content.push({type:'image',source:{type:'base64',media_type:im.type==='image/png'?'image/png':'image/jpeg',data:await b64(im)}});
   content.push({type:'text',text:prompt+'\n\nReply with the JSON only.'});
-  const body=JSON.stringify({model:quick?QUICK:MODEL,max_tokens:16000,messages:[{role:'user',content}]});
-  const r=mode==='local'?await fetch('api/messages',{method:'POST',headers:{'content-type':'application/json'},body,signal})
-    :await fetch('https://api.anthropic.com/v1/messages',{method:'POST',signal,body,headers:{'content-type':'application/json','x-api-key':apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'}});
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok)throw{code:r.status===429?'rate_limited':'api',message:j?.error?.message||`Claude API error ${r.status}`};
+  const body=JSON.stringify({model:quick?QUICK:MODEL,max_tokens:MAX_TOKENS,stream:true,messages:[{role:'user',content}]});
+  const j=mode==='local'?await send('api/messages',{method:'POST',headers:{'content-type':'application/json'},body,signal},onRetry)
+    :await send('https://api.anthropic.com/v1/messages',{method:'POST',signal,body,headers:{'content-type':'application/json','x-api-key':apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'}},onRetry);
   replyCheck(j);return parseJSON((j.content||[]).filter(c=>c.type==='text').map(c=>c.text).join(''))}
 function connected(m,head,text){mode=m;$('connHead').textContent=head;$('connText').textContent=text;$('keyRow').hidden=m!=='key-needed';if(m==='key-needed')mode=null;ready()}
 $('key').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('useKey').click()}});
@@ -249,6 +274,14 @@ $('useKey').onclick=()=>{const k=$('key').value.trim();if(!/^sk-ant-/.test(k)){$
   apiKey=k;$('key').value='';connected('key','Reading with your API key','Kept in this tab only and sent only to api.anthropic.com. Usage is billed to that key. Reload the page to forget it.')};
 
 // ---------- files -> page images
+// A photo as Claude can take it: PNG or JPEG, at most 2576 px on the long side (larger is scaled down there anyway)
+// and well under the API's size limit. Anything the browser cannot open (often HEIC) is refused here, not sent.
+const MAX_SIDE=2576,MAX_BYTES=3.5e6;
+async function fitImage(file){let bm;try{bm=await createImageBitmap(file)}catch{throw new Error('This image could not be opened. Save it as JPEG, PNG or PDF (iPhone HEIC photos need converting) and add it again.')}
+  const k=Math.min(1,MAX_SIDE/Math.max(bm.width,bm.height));if(k===1&&file.size<=MAX_BYTES&&/^image\/(png|jpeg)$/.test(file.type)){bm.close();return file}
+  const c=document.createElement('canvas');c.width=Math.round(bm.width*k);c.height=Math.round(bm.height*k);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(bm,0,0,c.width,c.height);bm.close();
+  for(const q of [.9,.75,.5]){const b=await new Promise(r=>c.toBlob(r,'image/jpeg',q));if(b&&b.size<=MAX_BYTES)return b}
+  throw new Error('This image is too large to send; crop it or save it at a lower quality.')}
 async function toImages(file,max=10){
   if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
     if(!window.pdfjsLib)throw new Error('The PDF reader did not load; use images instead.');
@@ -257,7 +290,7 @@ async function toImages(file,max=10){
       const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
       await pg.render({canvasContext:g,viewport:vp}).promise;out.push(await new Promise(r=>c.toBlob(r,'image/jpeg',.88)))}
     return out}
-  return [file]}
+  return [await fitImage(file)]}
 function drop(zone,input,fn){const z=$(zone);z.addEventListener('dragover',e=>{e.preventDefault();z.classList.add('over')});z.addEventListener('dragleave',()=>z.classList.remove('over'));
   z.addEventListener('drop',e=>{e.preventDefault();z.classList.remove('over');fn([...e.dataTransfer.files])});$(input).addEventListener('change',e=>{fn([...e.target.files]);e.target.value=''})}
 async function limit(){if(mode!=='artifact')return 20;const l=await sample?.limits?.().catch(()=>null);return l?.images?.maxCount||20}
@@ -524,18 +557,19 @@ Rules:
 - Written "N/A" means value "N/A". Nothing written means null; say "blank" in evidence.
 - confidence below 0.8 when the writing is unclear, faint, cut off or ambiguous, or when you cannot tell whether the space is really blank.
 - Read only what is on the page; never infer what a value should be.`;
-$('review').onclick=async()=>{const b=$('review');ctl=null;b.disabled=true;$('stop').hidden=false;S.out=[];S.cross=[];let done=0;const max=await limit();
+$('review').onclick=async()=>{const b=$('review'),run=ctl=new AbortController();b.disabled=true;$('stop').hidden=false;S.out=[];S.cross=[];let done=0;try{const max=await limit();
   const todo=S.filled.filter(q=>q.form&&byUid(q.form)?.fields.length);S.filled.forEach(q=>{q.state=todo.includes(q)?'waiting':'skipped: no worksheet type with fields';q.read=null});drawQueue();
-  for(const q of todo){if(ctl?.signal.aborted)break;const f=byUid(q.form);q.state='reading…';drawQueue();say('m3',`Reading ${done+1} of ${todo.length}…`);
-    try{q.imgs=await toImages(q.file,max);ctl=new AbortController();
+  for(const q of todo){if(run.signal.aborted)break;const f=byUid(q.form);q.state='reading…';drawQueue();say('m3',`Reading ${done+1} of ${todo.length}…`);
+    try{q.imgs=await toImages(q.file,max);if(run.signal.aborted)throw{name:'AbortError'};
       const flds=f.fields.map(x=>({name:x.name,label:x.label,type:x.type,...(x.options.length?{options:x.options}:{}),page:x.page,...(x.box?{box_hint:x.box}:{})}));
-      const r=await ask(PROMPT(f.name,flds),{images:q.imgs,signal:ctl.signal});q.read=r?.fields||{};const rows=compare(q,f);S.out.push(...rows);
+      const r=await ask(PROMPT(f.name,flds),{images:q.imgs,signal:run.signal,onRetry:()=>{q.state='connection lost or Claude is busy; trying again…';drawQueue()}});q.read=r?.fields||{};const rows=compare(q,f);S.out.push(...rows);
       const c=tally(rows);q.state=`${c.match} of ${c.cmp} agree, ${c.missing} missing`+(q.subjVia==='file name'?' (subject from file name)':'')}
     catch(e){q.state=e?.code==='cancelled'||e?.name==='AbortError'?'stopped':'could not read: '+why(e)}
     done++;drawQueue();crossCheck();if(S.out.length)drawResults()}
-  ctl=null;$('stop').hidden=true;b.disabled=false;const nv=S.out.length?valueSuggest():0;
+  }catch(e){say('m3',why(e),true);return}finally{ctl=null;$('stop').hidden=true;b.disabled=false;ready()}
+  const nv=S.out.length?valueSuggest():0;
   say('m3',S.out.length?`Done. Results are below.${nv?` ${nv} more possible cross-check${nv>1?'s':''} found in these worksheets (step 3).`:''}`:'Nothing was reviewed.');if(S.out.length)drawResults();ready()};
-$('stop').onclick=()=>{ctl?.abort();ctl={signal:{aborted:true}}};
+$('stop').onclick=()=>ctl?.abort();
 
 // ---------- comparing
 // A worksheet type's printed title: from defining its fields, else the top line of its blank's first page.

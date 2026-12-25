@@ -11,6 +11,7 @@ so a site you visit cannot spend the key through it.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import urllib.error
@@ -72,17 +73,30 @@ class Handler(SimpleHTTPRequestHandler):
         req = urllib.request.Request(UPSTREAM, data=body, method="POST", headers={
             "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01"})
         try:
-            with urllib.request.urlopen(req, timeout=600) as r:
-                code, out = r.status, r.read()
+            up = urllib.request.urlopen(req, timeout=600)
         except urllib.error.HTTPError as e:
-            code, out = e.code, e.read()
-        except urllib.error.URLError as e:
-            return self._json(502, {"error": {"message": f"could not reach the Claude API: {e.reason}"}})
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(out)))
-        self.end_headers()
-        self.wfile.write(out)
+            up = e  # the API's own error: passed on as it is
+        except (OSError, http.client.HTTPException) as e:  # refused, reset, timed out: the page tries again
+            return self._json(502, {"error": {"message": f"could not reach the Claude API: {getattr(e, 'reason', e)}"}})
+        with up:
+            self._relay(up)
+
+    def _relay(self, up) -> None:
+        """Pass the reply on as it arrives (the page asks for a stream). If either side drops, close the
+        connection: the page sees a reply without its end and tries again, or has gone away itself."""
+        self.close_connection = True
+        try:
+            self.send_response(up.status)
+            for h in ("Content-Type", "Content-Length", "Retry-After"):
+                if up.headers.get(h):
+                    self.send_header(h, up.headers[h])
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            while chunk := up.read1(65536):
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except (OSError, http.client.HTTPException) as e:
+            self.log_error("reply cut off: %s", e)
 
 
 def make_server(port: int = 8765, web: Path = WEB) -> ThreadingHTTPServer:
