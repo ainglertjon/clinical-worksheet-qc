@@ -1,4 +1,5 @@
 """The local server for the browser page: health, origin check, and the key staying server-side."""
+import http.client
 import json
 import socket
 import threading
@@ -145,4 +146,20 @@ def test_a_streamed_reply_is_passed_on_as_it_arrives(monkeypatch):
             assert r.read() == b"data: two\n\n"
     finally:
         seen_first.set()
+        stop(pair)
+
+
+def test_a_reply_cut_off_midway_does_not_look_complete(monkeypatch):
+    def cut(h):
+        h.send_response(200)
+        h.send_header("Content-Length", "1000")
+        h.end_headers()
+        h.wfile.write(b"data: one\n\n")
+
+    base, pair = raw_upstream(monkeypatch, cut)
+    try:
+        req = urllib.request.Request(base + "/api/messages", data=b"{}", method="POST")
+        with pytest.raises(http.client.IncompleteRead), urllib.request.urlopen(req, timeout=4) as r:
+            r.read()
+    finally:
         stop(pair)

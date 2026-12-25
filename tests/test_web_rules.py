@@ -657,6 +657,29 @@ console.log(JSON.stringify([first,key,stopped,waiting]))""")
     assert got[3] == ["AbortError", 1]      # Stop ends the wait before the next try
 
 
+def test_a_silent_connection_is_dropped_and_tried_again():
+    """A stream that stays open but sends nothing more must not leave the page on "reading" for good."""
+    got = run_call("""const ok=()=>reply(delta('ok')+END),states=[];
+let n=0;globalThis.fetch=async(u,o)=>{n++;if(n>1)return ok();
+  return new Response(new ReadableStream({start(c){c.enqueue(new TextEncoder().encode(delta('half')));o.signal.addEventListener('abort',()=>c.error(new DOMException('x','AbortError')))}}))};
+const j=await send('u',{},w=>states.push(w),[0],.05);
+// slow but alive: pieces 50 ms apart take longer in all than the 200 ms limit, which restarts with every piece
+n=0;globalThis.fetch=async()=>{n++;const ps=[...'abcde'].map(delta).concat(END);return new Response(new ReadableStream({async pull(c){await new Promise(r=>setTimeout(r,50));const x=ps.shift();x?c.enqueue(new TextEncoder().encode(x)):c.close()}},{highWaterMark:0}))};
+const slow=await send('u',{},null,[0],.2);
+console.log(JSON.stringify([j.content[0].text,states,slow.content[0].text,n]))""")
+    assert got == ["ok", [True, False], "abcde", 1]
+
+
+def test_retry_after_is_honoured():
+    got = run_call("""const list=[()=>err(429,'rate_limit_error',{'retry-after':'0.02'}),()=>reply(delta('ok')+END)];serve(list);
+const t=Date.now(),j=await send('u',{},null,[30]);console.log(JSON.stringify([j.content[0].text,Date.now()-t<5000]))""")
+    assert got == ["ok", True]
+
+
+def test_a_reply_without_fields_is_not_a_blank_worksheet():
+    assert "q.read=r?.fields||{}" not in PAGE and "throw{code:'invalid_json'};q.read=r.fields;" in PAGE
+
+
 def test_a_long_form_has_room_to_answer():
     # A form with 150+ entries needs more than the 16000 tokens a reply used to be allowed; long replies must stream.
     assert "const MAX_TOKENS=64000" in PAGE and "max_tokens:MAX_TOKENS,stream:true" in PAGE

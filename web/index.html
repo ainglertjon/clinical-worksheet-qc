@@ -235,14 +235,15 @@ const b64=async blob=>{const u=new Uint8Array(await blob.arrayBuffer());let s=''
 // ---------- one call to Claude
 // Streamed, so a long answer is not one silent request that a browser or proxy drops, and so max_tokens can be
 // high enough for a form with hundreds of entries (the model's thinking counts towards it too).
-const MAX_TOKENS=64000,RETRY_WAITS=[2,8,20];   // seconds before the 2nd, 3rd and 4th try
+const MAX_TOKENS=64000,RETRY_WAITS=[2,8,20],   // seconds before the 2nd, 3rd and 4th try
+  SILENCE=120;   // seconds without a byte (the API sends pings while it thinks) before a connection counts as dropped
 const DROPPED='The connection to Claude dropped before the answer was complete.';
 const BUSY=new Set(['overloaded_error','api_error','rate_limit_error','timeout_error']);
 const failed=(type,status,message,after)=>({code:type==='rate_limit_error'||status===429?'rate_limited':type==='overloaded_error'||status===529?'overloaded':'api',message,after,
   retry:BUSY.has(type)||[408,429,500,502,503,504,529].includes(status)});
 // The streamed reply as {content, stop_reason}. A stream that ends before message_stop was cut off on the way.
-async function readStream(r){const rd=r.body.getReader(),dec=new TextDecoder();let buf='',text='',stop=null,done=false;
-  for(;;){const c=await rd.read();buf+=dec.decode(c.value||new Uint8Array(),{stream:!c.done});const parts=buf.split(/\r?\n\r?\n/);buf=parts.pop();
+async function readStream(r,alive){const rd=r.body.getReader(),dec=new TextDecoder();let buf='',text='',stop=null,done=false;
+  for(;;){const c=await rd.read();alive?.();buf+=dec.decode(c.value||new Uint8Array(),{stream:!c.done});const parts=buf.split(/\r?\n\r?\n/);buf=parts.pop();
     for(const part of parts){const d=part.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5)).join('\n');if(!d.trim())continue;const e=JSON.parse(d);
       if(e.type==='error')throw failed(e.error?.type,0,e.error?.message||DROPPED);
       if(e.type==='content_block_delta'&&e.delta?.type==='text_delta')text+=e.delta.text;
@@ -252,12 +253,16 @@ async function readStream(r){const rd=r.body.getReader(),dec=new TextDecoder();l
 const pause=(s,signal)=>new Promise((ok,no)=>{const off=()=>{clearTimeout(t);no({name:'AbortError'})};if(signal?.aborted)return no({name:'AbortError'});
   const t=setTimeout(()=>{signal?.removeEventListener('abort',off);ok()},s*1000);signal?.addEventListener('abort',off,{once:true})});
 // Sends one request. A dropped connection or a busy API is tried again; a refused request (bad key, bad image) is not.
-async function send(url,opts,onRetry,waits=RETRY_WAITS){for(let n=0;;n++){let err;
-  try{const r=await fetch(url,opts);if(r.ok)return await readStream(r);
+// onRetry(true) when it starts waiting to try again, onRetry(false) when it does.
+async function send(url,opts,onRetry,waits=RETRY_WAITS,silence=SILENCE){for(let n=0;;n++){let err,timer;
+  const c=new AbortController(),stop=()=>c.abort(),alive=()=>{clearTimeout(timer);timer=setTimeout(stop,silence*1000)};
+  opts.signal?.addEventListener('abort',stop);if(opts.signal?.aborted)stop();alive();
+  try{const r=await fetch(url,{...opts,signal:c.signal});if(r.ok)return await readStream(r,alive);
     const j=await r.json().catch(()=>({}));err=failed(j?.error?.type,r.status,j?.error?.message||`Claude API error ${r.status}`,parseFloat(r.headers.get('retry-after')))}
-  catch(e){if(opts.signal?.aborted||e?.name==='AbortError')throw{name:'AbortError'};err=e?.code?e:{code:'dropped',message:DROPPED,retry:true}}
+  catch(e){if(opts.signal?.aborted)throw{name:'AbortError'};err=typeof e?.code==='string'?e:{code:'dropped',message:DROPPED,retry:true}}   // a silent connection ends here too
+  finally{clearTimeout(timer);opts.signal?.removeEventListener('abort',stop)}
   if(!err.retry||n>=waits.length)throw err;
-  onRetry?.();await pause(err.after>0?Math.min(err.after,60):waits[n],opts.signal)}}
+  onRetry?.(true);await pause(err.after>0?Math.min(err.after,60):waits[n],opts.signal);onRetry?.(false)}}
 // ---------- end of one call
 async function ask(prompt,{images=[],quick=false,signal,onRetry}={}){
   if(mode==='artifact')return sample.json(prompt,{images:images.length?images:undefined,modelTier:quick?'quick':undefined,signal});
@@ -562,13 +567,15 @@ $('review').onclick=async()=>{const b=$('review'),run=ctl=new AbortController();
   for(const q of todo){if(run.signal.aborted)break;const f=byUid(q.form);q.state='reading…';drawQueue();say('m3',`Reading ${done+1} of ${todo.length}…`);
     try{q.imgs=await toImages(q.file,max);if(run.signal.aborted)throw{name:'AbortError'};
       const flds=f.fields.map(x=>({name:x.name,label:x.label,type:x.type,...(x.options.length?{options:x.options}:{}),page:x.page,...(x.box?{box_hint:x.box}:{})}));
-      const r=await ask(PROMPT(f.name,flds),{images:q.imgs,signal:run.signal,onRetry:()=>{q.state='connection lost or Claude is busy; trying again…';drawQueue()}});q.read=r?.fields||{};const rows=compare(q,f);S.out.push(...rows);
+      const r=await ask(PROMPT(f.name,flds),{images:q.imgs,signal:run.signal,onRetry:w=>{q.state=w?'connection lost or Claude is busy; trying again…':'reading…';drawQueue()}});
+      if(!r?.fields||typeof r.fields!=='object'||Array.isArray(r.fields))throw{code:'invalid_json'};q.read=r.fields;   // never taken as a blank worksheet
+      const rows=compare(q,f);S.out.push(...rows);
       const c=tally(rows);q.state=`${c.match} of ${c.cmp} agree, ${c.missing} missing`+(q.subjVia==='file name'?' (subject from file name)':'')}
     catch(e){q.state=e?.code==='cancelled'||e?.name==='AbortError'?'stopped':'could not read: '+why(e)}
     done++;drawQueue();crossCheck();if(S.out.length)drawResults()}
   }catch(e){say('m3',why(e),true);return}finally{ctl=null;$('stop').hidden=true;b.disabled=false;ready()}
   const nv=S.out.length?valueSuggest():0;
-  say('m3',S.out.length?`Done. Results are below.${nv?` ${nv} more possible cross-check${nv>1?'s':''} found in these worksheets (step 3).`:''}`:'Nothing was reviewed.');if(S.out.length)drawResults();ready()};
+  say('m3',S.out.length?`${run.signal.aborted?'Stopped. Results so far':'Done. Results'} are below.${nv?` ${nv} more possible cross-check${nv>1?'s':''} found in these worksheets (step 3).`:''}`:'Nothing was reviewed.');if(S.out.length)drawResults();ready()};
 $('stop').onclick=()=>ctl?.abort();
 
 // ---------- comparing
